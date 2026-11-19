@@ -6,9 +6,7 @@
 
 ## Demo
 
-| Editor | Preview | Diagrams & Math |
-|--------|---------|-----------------|
-| ![Editor](frontend/static/editor.webp) | ![Preview](frontend/static/preview.webp) | ![Diagrams](frontend/static/diagrams.webp) |
+![Preview](frontend/static/preview.webp)
 
 *Dark GitHub-style UI with CodeMirror 6, live preview, Mermaid diagrams, KaTeX math, and full GFM support.*
 

@@ -203,8 +203,16 @@ RUN set -eu; \
     done; \
     fi
 
+# Generate SHA256 checksums for all build artifacts
+RUN set -eu; \
+    cd /app/build/bin; \
+    sha256sum * > checksums.sha256 2>/dev/null || true; \
+    cat checksums.sha256
+
 FROM scratch AS exporter
 COPY --from=builder /app/build/bin /build/bin
+# Generate checksums in a separate layer for verification
+COPY --from=builder /app/build/bin/checksums.sha256 /build/bin/checksums.sha256
 
 # Benchmark stage (run via ./bench.sh <label>): frontend pipeline + Go benchmarks.
 # Reuses system-node (Go + webkit2gtk dev for CGO wails link + Node).

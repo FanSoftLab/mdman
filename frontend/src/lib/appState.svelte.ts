@@ -1,4 +1,3 @@
-const browser = typeof window !== 'undefined';
 import {
     type Folder,
     type File,
@@ -16,7 +15,9 @@ import {
     moveFile,
     moveFolder,
     initializeDB,
-    resetWelcomeFile
+    resetWelcomeFile,
+    getSetting,
+    setSetting
 } from './db';
 
 // Types for file tree structure
@@ -37,10 +38,10 @@ let isSaving = $state<boolean>(false);
 let folders = $state<Folder[]>([]);
 let files = $state<File[]>([]);
 let isInitialized = $state<boolean>(false);
-let viewOnlyMode = $state<boolean>(browser ? localStorage.getItem('viewOnlyMode') === 'true' : false);
-let autoHideUI = $state<boolean>(browser ? localStorage.getItem('autoHideUI') === 'true' : false);
-let wordWrap = $state<boolean>(browser ? localStorage.getItem('wordWrap') !== 'false' : true);
-let syncScrollEnabled = $state<boolean>(browser ? localStorage.getItem('syncScrollEnabled') !== 'false' : true);
+let viewOnlyMode = $state<boolean>(false);
+let autoHideUI = $state<boolean>(false);
+let wordWrap = $state<boolean>(true);
+let syncScrollEnabled = $state<boolean>(true);
 let resolvedAppTheme = $state<'dark' | 'light'>('dark');
 let resolvedPreviewTheme = $state<'dark' | 'light'>('dark');
 
@@ -142,12 +143,39 @@ async function initialize(): Promise<void> {
     if (isInitialized) return;
     try {
         await initializeDB();
+        await loadSettings();
         await refreshData();
     } catch (err) {
         console.warn('IndexedDB init skipped/failed (desktop FS mode):', err);
     } finally {
         // Always mark ready so the desktop UI is not stuck on Loading
         isInitialized = true;
+    }
+}
+
+async function loadSettings(): Promise<void> {
+    try {
+        const [viewOnly, autoHide, wrap, sync, themeResolved, lastOpened] = await Promise.all([
+            getSetting('viewOnlyMode'),
+            getSetting('autoHideUI'),
+            getSetting('wordWrap'),
+            getSetting('syncScrollEnabled'),
+            getSetting('mdman.themeResolved'),
+            getSetting('lastOpenedFileId')
+        ]);
+
+        viewOnlyMode = viewOnly === 'true';
+        autoHideUI = autoHide === 'true';
+        wordWrap = wrap !== 'false';
+        syncScrollEnabled = sync !== 'false';
+        if (themeResolved === 'light' || themeResolved === 'dark') {
+            resolvedAppTheme = themeResolved;
+        }
+        if (lastOpened) {
+            activeFileId = parseInt(lastOpened, 10);
+        }
+    } catch (err) {
+        console.warn('Failed to load settings from IndexedDB:', err);
     }
 }
 
@@ -168,10 +196,8 @@ async function selectFile(id: number): Promise<void> {
         buffer = file.content;
         dirty = false;
 
-        // Persist last opened file to localStorage
-        if (browser) {
-            localStorage.setItem('lastOpenedFileId', String(id));
-        }
+        // Persist last opened file to IndexedDB
+        await setSetting('lastOpenedFileId', String(id));
     }
 }
 
@@ -300,58 +326,42 @@ async function moveFolderToParent(folderId: number, newParentId: number | null):
 
 function toggleViewOnlyMode(): void {
     viewOnlyMode = !viewOnlyMode;
-    if (browser) {
-        localStorage.setItem('viewOnlyMode', String(viewOnlyMode));
-    }
+    setSetting('viewOnlyMode', String(viewOnlyMode));
 }
 
 function setViewOnlyMode(value: boolean): void {
     viewOnlyMode = value;
-    if (browser) {
-        localStorage.setItem('viewOnlyMode', String(viewOnlyMode));
-    }
+    setSetting('viewOnlyMode', String(viewOnlyMode));
 }
 
 function toggleAutoHideUI(): void {
     autoHideUI = !autoHideUI;
-    if (browser) {
-        localStorage.setItem('autoHideUI', String(autoHideUI));
-    }
+    setSetting('autoHideUI', String(autoHideUI));
 }
 
 function setAutoHideUI(value: boolean): void {
     autoHideUI = value;
-    if (browser) {
-        localStorage.setItem('autoHideUI', String(autoHideUI));
-    }
+    setSetting('autoHideUI', String(autoHideUI));
 }
 
 function toggleWordWrap(): void {
     wordWrap = !wordWrap;
-    if (browser) {
-        localStorage.setItem('wordWrap', String(wordWrap));
-    }
+    setSetting('wordWrap', String(wordWrap));
 }
 
 function setWordWrap(value: boolean): void {
     wordWrap = value;
-    if (browser) {
-        localStorage.setItem('wordWrap', String(wordWrap));
-    }
+    setSetting('wordWrap', String(wordWrap));
 }
 
 function toggleSyncScroll(): void {
     syncScrollEnabled = !syncScrollEnabled;
-    if (browser) {
-        localStorage.setItem('syncScrollEnabled', String(syncScrollEnabled));
-    }
+    setSetting('syncScrollEnabled', String(syncScrollEnabled));
 }
 
 function setSyncScroll(value: boolean): void {
     syncScrollEnabled = value;
-    if (browser) {
-        localStorage.setItem('syncScrollEnabled', String(syncScrollEnabled));
-    }
+    setSetting('syncScrollEnabled', String(syncScrollEnabled));
 }
 
 // Reset Welcome to original content
@@ -538,7 +548,7 @@ export const appState = {
     },
     set resolvedAppTheme(v: 'dark' | 'light') {
         resolvedAppTheme = v;
-        if (browser) localStorage.setItem('mdman.themeResolved', v);
+        setSetting('mdman.themeResolved', v);
     },
     get resolvedPreviewTheme() {
         return resolvedPreviewTheme;

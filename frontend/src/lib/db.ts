@@ -17,19 +17,45 @@ export interface File {
     updatedAt: Date;
 }
 
+export interface Setting {
+    key: string;
+    value: string;
+}
+
 // Define the database
 const db = new Dexie('SvelteMarkDB') as Dexie & {
     folders: EntityTable<Folder, 'id'>;
     files: EntityTable<File, 'id'>;
+    settings: EntityTable<Setting, 'key'>;
 };
 
 // Schema definition
 db.version(1).stores({
     folders: '++id, name, parentId, isOpen',
-    files: '++id, folderId, title, createdAt, updatedAt'
+    files: '++id, folderId, title, createdAt, updatedAt',
+    settings: 'key'
 });
 
 export { db };
+
+// Settings helper functions
+export async function getSetting(key: string): Promise<string | undefined> {
+    const setting = await db.settings.get(key);
+    return setting?.value;
+}
+
+export async function setSetting(key: string, value: string): Promise<void> {
+    await db.settings.put({ key, value });
+}
+
+export async function deleteSetting(key: string): Promise<void> {
+    await db.settings.delete(key);
+}
+
+export async function getAllSettings(): Promise<Record<string, string>> {
+    const settings = await db.settings.toArray();
+    return Object.fromEntries(settings.map(s => [s.key, s.value]));
+}
 
 // Helper functions for database operations
 

@@ -130,3 +130,9 @@ done < <(find "$OUT_DIR" -type f -print0)
 
 echo "Done. Artifacts are in ./dist/"
 ls -la "$ROOT/dist/" || true
+
+# Generate SHA256 checksums
+echo "Generating SHA256 checksums..."
+cd "$ROOT/dist"
+sha256sum * > checksums.sha256 2>/dev/null || true
+cat checksums.sha256

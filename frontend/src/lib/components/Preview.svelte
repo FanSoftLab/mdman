@@ -155,6 +155,9 @@
 			clearTimeout(processingTimeout);
 		}
 
+		// Adaptive debounce: shorter for small docs, longer for large ones
+		const debounceMs = (currentContent?.length ?? 0) > 50000 ? 150 : 80;
+
 		// Debounce processing to avoid excessive updates
 		processingTimeout = setTimeout(async () => {
 			try {
@@ -163,18 +166,25 @@
 				const result = await renderDocument(blocks, currentContent || '');
 				const base = baseFilePath;
 				let resolvedBlocks = result.blocks;
-				if (base) {
-					// dedupe resolutions within this render cycle; cross-render caching
-					// lives in mediaCache (avoids repeated Go IPC + base64 work)
-					resolvedSrcCache = new Map<string, string>();
-					resolvedBlocks = [];
-					for (const b of result.blocks) {
-						resolvedBlocks.push({
-							...b,
-							html: await resolveImagesInHtml(b.html, base)
-						});
+					if (base) {
+						// dedupe resolutions within this render cycle; cross-render caching
+						// lives in mediaCache (avoids repeated Go IPC + base64 work)
+						resolvedSrcCache = new Map<string, string>();
+						// Only re-resolve images for blocks that actually changed
+						const changedSet = new Set(result.changedIndexes);
+						resolvedBlocks = [];
+						for (let i = 0; i < result.blocks.length; i++) {
+							const b = result.blocks[i];
+							if (changedSet.has(i)) {
+								resolvedBlocks.push({
+									...b,
+									html: await resolveImagesInHtml(b.html, base)
+								});
+							} else {
+								resolvedBlocks.push(b);
+							}
+						}
 					}
-				}
 				blocks = resolvedBlocks;
 			} catch (err) {
 				console.error('preview render failed', err);
@@ -187,7 +197,7 @@
 					endLine: 1,
 				} as any];
 			}
-		}, 250);
+		}, debounceMs);
 	});
 
 	// Render mermaid diagrams for newly added/updated blocks

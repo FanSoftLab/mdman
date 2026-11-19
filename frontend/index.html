@@ -21,17 +21,12 @@
     </style>
     <script>
       (function () {
-        function readLS(key) {
-          try {
-            return window.localStorage.getItem('mdman.' + key);
-          } catch (e) { return null; }
-        }
-        var resolved = readLS('themeResolved');
-        if (resolved !== 'light' && resolved !== 'dark') {
-          try {
-            resolved = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-          } catch (e) { resolved = 'dark'; }
-        }
+        // Use system preference as initial theme to avoid flash
+        // The app will update to user preference after IndexedDB loads
+        var resolved = 'dark';
+        try {
+          resolved = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        } catch (e) { resolved = 'dark'; }
         var isLight = resolved === 'light';
         document.documentElement.dataset.theme = resolved;
         document.documentElement.classList.toggle('theme-light', isLight);

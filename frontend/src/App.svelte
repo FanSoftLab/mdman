@@ -47,22 +47,27 @@
 	let activeTabId = $state('boot');
 	let localeTick = $state(0);
 
-	// Load TOC state from localStorage. Returns the saved value or null when absent.
-	function loadTOCState(): boolean | null {
-		if (browser) {
-			const savedTOC = localStorage.getItem('showTOC');
-			if (savedTOC !== null) {
-				showTOC = savedTOC === 'true';
+	// Load TOC state from platform settings
+	async function loadTOCState(): Promise<boolean | null> {
+		try {
+			const settings = await platform.getSettings();
+			if (typeof settings.showTOC === 'boolean') {
+				showTOC = settings.showTOC;
 				return showTOC;
 			}
+		} catch {
+			// ignore
 		}
 		return null;
 	}
 
-	// Save TOC state to localStorage
-	function saveTOCState() {
-		if (browser) {
-			localStorage.setItem('showTOC', String(showTOC));
+	// Save TOC state to platform settings
+	async function saveTOCState() {
+		try {
+			const settings = await platform.getSettings();
+			await platform.saveSettings({ ...settings, showTOC });
+		} catch {
+			// ignore
 		}
 	}
 
@@ -349,109 +354,109 @@
 		};
 	});
 
-	// Resizable pane state (persisted in localStorage)
-	const DEFAULT_SIDEBAR_WIDTH = 250;
-	const DEFAULT_EDITOR_PERCENT = 50;
-	const DEFAULT_SHOW_SIDEBAR = true;
-	const DEFAULT_TOC_WIDTH = 250;
 
-	let sidebarWidth = $state(DEFAULT_SIDEBAR_WIDTH);
-	let editorWidthPercent = $state(DEFAULT_EDITOR_PERCENT);
-	let tocWidth = $state(DEFAULT_TOC_WIDTH);
-	let isResizingSidebar = $state(false);
-	let isResizingEditor = $state(false);
-	let isResizingTOC = $state(false);
+// Resizable pane state (persisted in platform settings)
+const DEFAULT_SIDEBAR_WIDTH = 250;
+const DEFAULT_EDITOR_PERCENT = 50;
+const DEFAULT_SHOW_SIDEBAR = true;
+const DEFAULT_TOC_WIDTH = 250;
 
-	// Load saved layout from localStorage (source of truth: written on every change)
-	function clamp(value: number, min: number, max: number, fallback: number): number {
-		if (!Number.isFinite(value)) return fallback;
-		return Math.max(min, Math.min(max, value));
-	}
+let sidebarWidth = $state(DEFAULT_SIDEBAR_WIDTH);
+let editorWidthPercent = $state(DEFAULT_EDITOR_PERCENT);
+let tocWidth = $state(DEFAULT_TOC_WIDTH);
+let isResizingSidebar = $state(false);
+let isResizingEditor = $state(false);
+let isResizingTOC = $state(false);
 
-	function loadLayoutState(): {
+// Load saved layout from platform settings
+function clamp(value: number, min: number, max: number, fallback: number): number {
+	if (!Number.isFinite(value)) return fallback;
+	return Math.max(min, Math.min(max, value));
+}
+
+async function loadLayoutState(): Promise<{
+	sidebarWidth?: number;
+	editorWidthPercent?: number;
+	showDesktopSidebar?: boolean;
+	tocWidth?: number;
+}> {
+	const found: {
 		sidebarWidth?: number;
 		editorWidthPercent?: number;
 		showDesktopSidebar?: boolean;
 		tocWidth?: number;
-	} {
-		const found: {
-			sidebarWidth?: number;
-			editorWidthPercent?: number;
-			showDesktopSidebar?: boolean;
-			tocWidth?: number;
-		} = {};
-		if (!browser) return found;
-		const rawSidebar = localStorage.getItem('sidebarWidth');
-		const rawEditor = localStorage.getItem('editorWidthPercent');
-		const savedShowSidebar = localStorage.getItem('showDesktopSidebar');
-		const rawTocWidth = localStorage.getItem('tocWidth');
-		if (rawSidebar !== null) {
-			sidebarWidth = clamp(Number(rawSidebar), 150, 500, DEFAULT_SIDEBAR_WIDTH);
+	} = {};
+	try {
+		const settings = await platform.getSettings();
+		if (typeof settings.sidebarWidth === 'number') {
+			sidebarWidth = clamp(settings.sidebarWidth, 150, 500, DEFAULT_SIDEBAR_WIDTH);
 			found.sidebarWidth = sidebarWidth;
 		}
-		if (rawEditor !== null) {
-			editorWidthPercent = clamp(Number(rawEditor), 20, 80, DEFAULT_EDITOR_PERCENT);
+		if (typeof settings.editorWidthPercent === 'number') {
+			editorWidthPercent = clamp(settings.editorWidthPercent, 20, 80, DEFAULT_EDITOR_PERCENT);
 			found.editorWidthPercent = editorWidthPercent;
 		}
-		if (savedShowSidebar !== null) {
-			showDesktopSidebar = savedShowSidebar === 'true';
+		if (typeof settings.showDesktopSidebar === 'boolean') {
+			showDesktopSidebar = settings.showDesktopSidebar;
 			found.showDesktopSidebar = showDesktopSidebar;
 		}
-		if (rawTocWidth !== null) {
-			tocWidth = clamp(Number(rawTocWidth), 150, 400, DEFAULT_TOC_WIDTH);
+		if (typeof settings.tocWidth === 'number') {
+			tocWidth = clamp(settings.tocWidth, 150, 400, DEFAULT_TOC_WIDTH);
 			found.tocWidth = tocWidth;
 		}
-		return found;
+	} catch {
+		// ignore
 	}
+	return found;
+}
 
-	// Save layout state to localStorage
-	function saveLayoutState() {
-		if (browser) {
-			localStorage.setItem('sidebarWidth', String(sidebarWidth));
-			localStorage.setItem('editorWidthPercent', String(editorWidthPercent));
-			localStorage.setItem('showDesktopSidebar', String(showDesktopSidebar));
-			localStorage.setItem('tocWidth', String(tocWidth));
-		}
+// Save layout state to platform settings
+async function saveLayoutState() {
+	try {
+		const settings = await platform.getSettings();
+		await platform.saveSettings({
+			...settings,
+			sidebarWidth,
+			editorWidthPercent,
+			showDesktopSidebar,
+			tocWidth
+		});
+	} catch {
+		// ignore
 	}
+}
 
-	// Reset layout to defaults
-	function resetLayout() {
-		sidebarWidth = DEFAULT_SIDEBAR_WIDTH;
-		editorWidthPercent = DEFAULT_EDITOR_PERCENT;
-		showDesktopSidebar = DEFAULT_SHOW_SIDEBAR;
-		tocWidth = DEFAULT_TOC_WIDTH;
-		if (browser) {
-			localStorage.removeItem('sidebarWidth');
-			localStorage.removeItem('editorWidthPercent');
-			localStorage.removeItem('showDesktopSidebar');
-			localStorage.removeItem('tocWidth');
-		}
-		void persistUiSettings();
-	}
+// Reset layout to defaults
+async function resetLayout() {
+	sidebarWidth = DEFAULT_SIDEBAR_WIDTH;
+	editorWidthPercent = DEFAULT_EDITOR_PERCENT;
+	showDesktopSidebar = DEFAULT_SHOW_SIDEBAR;
+	tocWidth = DEFAULT_TOC_WIDTH;
+	await saveLayoutState();
+	void persistUiSettings();
+}
 
-	onMount(async () => {
-		const layoutFromLS = loadLayoutState();
-		const tocFromLS = loadTOCState();
+onMount(async () => {
+		const layoutFromLS = await loadLayoutState();
+		const tocFromLS = await loadTOCState();
 		await appState.initialize();
+		await appState.loadSettings?.(); // Load settings from IndexedDB
 
 		let externalPoll: ReturnType<typeof setInterval> | null = null;
 		let onKey: ((e: KeyboardEvent) => void) | null = null;
 
 		try {
-		const savedLoc = localStorage.getItem('mdman.locale');
-		initLocale(savedLoc || undefined);
+		await initLocale(); // Load locale from IndexedDB
 		onLocaleChange(() => { localeTick++; });
 		const settings = await platform.getSettings();
 		if (settings.themeApp === 'dark' || settings.themeApp === 'light' || settings.themeApp === 'system') themeApp = settings.themeApp as any;
 		if (settings.themePreview === 'dark' || settings.themePreview === 'light' || settings.themePreview === 'system') themePreview = settings.themePreview as any;
-		if (settings.locale === 'en' || settings.locale === 'uk') setLocale(settings.locale as Locale);
+		if (settings.locale === 'en' || settings.locale === 'uk') await setLocale(settings.locale as Locale);
 		applyThemes();
 		workspace = (await platform.getWorkspace()) || '';
-		// UI layout state: localStorage (written on every change) wins;
-		// settings.json is only a fallback for keys missing in localStorage.
-		if (tocFromLS === null && typeof settings.showTOC === 'boolean') showTOC = settings.showTOC as boolean;
+		// UI layout state from platform settings
+		if (!tocFromLS && typeof settings.showTOC === 'boolean') showTOC = settings.showTOC as boolean;
 		if (layoutFromLS.showDesktopSidebar === undefined && typeof settings.showDesktopSidebar === 'boolean') showDesktopSidebar = settings.showDesktopSidebar as boolean;
-		if (browser && localStorage.getItem('viewOnlyMode') === null && typeof settings.viewOnlyMode === 'boolean') appState.setViewOnlyMode(settings.viewOnlyMode as boolean);
 		if (layoutFromLS.sidebarWidth === undefined && typeof settings.sidebarWidth === 'number') sidebarWidth = clamp(settings.sidebarWidth as number, 150, 500, DEFAULT_SIDEBAR_WIDTH);
 		if (layoutFromLS.editorWidthPercent === undefined && typeof settings.editorWidthPercent === 'number') editorWidthPercent = clamp(settings.editorWidthPercent as number, 20, 80, DEFAULT_EDITOR_PERCENT);
 		if (layoutFromLS.tocWidth === undefined && typeof settings.tocWidth === 'number') tocWidth = clamp(settings.tocWidth as number, 150, 400, DEFAULT_TOC_WIDTH);

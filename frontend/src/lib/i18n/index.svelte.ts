@@ -1,5 +1,6 @@
 import en from '../../locales/en';
 import uk from '../../locales/uk';
+import { getSetting, setSetting } from '../db';
 
 export type Locale = 'en' | 'uk';
 
@@ -9,17 +10,34 @@ const dictionaries: Record<Locale, Record<string, string>> = { en, uk };
 let current = $state<Locale>('en');
 const listeners = new Set<() => void>();
 
-export function initLocale(code?: string) {
-  if (code === 'uk' || code === 'en') current = code;
-  else if (typeof navigator !== 'undefined' && navigator.language?.startsWith('uk')) current = 'uk';
-  else current = 'en';
+export async function initLocale(code?: string) {
+  if (code === 'uk' || code === 'en') {
+    current = code;
+  } else {
+    try {
+      const stored = await getSetting('mdman.locale');
+      if (stored === 'uk' || stored === 'en') {
+        current = stored;
+      } else if (typeof navigator !== 'undefined' && navigator.language?.startsWith('uk')) {
+        current = 'uk';
+      } else {
+        current = 'en';
+      }
+    } catch {
+      if (typeof navigator !== 'undefined' && navigator.language?.startsWith('uk')) {
+        current = 'uk';
+      } else {
+        current = 'en';
+      }
+    }
+  }
 }
 
-export function setLocale(code: Locale) {
+export async function setLocale(code: Locale) {
   current = code;
   listeners.forEach((fn) => fn());
   try {
-    localStorage.setItem('mdman.locale', code);
+    await setSetting('mdman.locale', code);
   } catch { /* ignore */ }
 }
 
