@@ -5,6 +5,8 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 
 ## Unreleased
+
+## [1.1.0] - 2026-12-23
 ### Security
 - Sanitize rendered Markdown with DOMPurify. Before, HTML in an opened document could run scripts with access to the file API.
 - Run Mermaid in `strict` mode and add a Content Security Policy to builds.
@@ -15,6 +17,7 @@ Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 
 ### Added
 - Ask before a tab or the window closes with unsaved changes, and before a save replaces a file changed by another program.
+- An open file reloads when another program changes it.
 - Links to other Markdown files open in a tab.
 - `mdman -version`.
 - Full license texts of all components in **Help** → **Licenses**. `./build.sh licenses` collects them.
@@ -26,6 +29,8 @@ Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 - `Ctrl+H` opens find and replace everywhere. `F1` opens **Help**, `Shift+F1` the Markdown shortcuts of the editor.
 - Pane borders are easier to grab and move with the arrow keys.
 - Diagram menu icons are monochrome and match the diagram type.
+- The Markdown web worker now runs. Before, it always failed and rendering blocked the interface.
+- An edit rebuilds only the changed blocks. Mermaid is loaded on first use.
 
 ### Fixed
 - `Ctrl+W` closes the tab. `Esc` closes **Help** and the side panels.
@@ -38,10 +43,6 @@ Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 - Shortcuts work with non-Latin keyboard layouts.
 - Table of contents, find and replace, local images after an edit, image names with spaces, and reference links.
 - The recent files limit is no longer reset when the theme changes.
-
-### Changed
-- The Markdown web worker now runs. Before, it always failed and rendering blocked the interface.
-- An edit rebuilds only the changed blocks. Mermaid is loaded on first use.
 
 ## [1.0.0] - 2026-11-15
 ### Added
