@@ -18,6 +18,7 @@ Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 - Links to other Markdown files open in a tab.
 - `mdman -version`.
 - Full license texts of all components in **Help** → **Licenses**. `./build.sh licenses` collects them.
+- The Linux AppImage contains the license files of all bundled Debian libraries and links to their source code.
 
 ### Fixed
 - Unsaved edits are kept when you switch tabs. Each tab has its own undo history.

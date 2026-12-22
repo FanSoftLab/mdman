@@ -47,7 +47,7 @@ To update the file after a change in `go.mod` or the npm packages, run:
 - mdman uses DOMPurify under Apache-2.0.
 - The icons are SVG paths in the source code. Font Awesome Free icons are by [Fonticons, Inc.](https://fontawesome.com), CC BY 4.0, with changes to size and color only.
 - The build tools Vite (MIT), TypeScript (Apache-2.0) and svelte-check (MIT) are not in the app.
-- The Linux AppImage also contains WebKitGTK and its libraries from Debian (LGPL and others). The copyright files of most of them are in `usr/share/doc` inside the AppImage.
+- The Linux AppImage also contains WebKitGTK and its libraries from Debian (LGPL and others). Inside it, `usr/share/doc` has their copyright files and `SOURCES.txt` with links to the source code, and `usr/share/common-licenses` has the license texts.
 
 ## Related Topics
 - [Help Panel](../concepts/help-panel.md)

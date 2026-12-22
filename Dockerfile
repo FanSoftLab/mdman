@@ -178,6 +178,21 @@ RUN set -eu; \
         fi; \
       done; \
       export NO_STRIP=1 APPIMAGE_EXTRACT_AND_RUN=1; \
+      # Collect the libraries first, so that their licenses go into the AppImage
+      (cd /tmp && /usr/local/bin/linuxdeploy --appdir "$APPDIR" \
+        --exclude-library='libpango*' \
+        --exclude-library='libharfbuzz*' \
+        --exclude-library='libgtk-3*' \
+        --exclude-library='libgdk-3*' \
+        --exclude-library='libglib-2.0*' \
+        --exclude-library='libgio-2.0*' \
+        --exclude-library='libgobject-2.0*' \
+        --exclude-library='libgmodule-2.0*' \
+        --exclude-library='libcairo*' \
+        --exclude-library='libfontconfig*' \
+        --exclude-library='libfreetype*' \
+      ); \
+      /app/scripts/appimage-licenses.sh "$APPDIR"; \
       (cd /tmp && /usr/local/bin/linuxdeploy --appdir "$APPDIR" --output appimage \
         --exclude-library='libpango*' \
         --exclude-library='libharfbuzz*' \
