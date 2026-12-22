@@ -37,6 +37,7 @@
 	let helpOpen = $state(false);
 	let recentOpen = $state(false);
 	let findOpen = $state(false);
+	let findRef = $state<FindReplace>();
 	let recentFiles = $state<RecentFile[]>([]);
 	let workspace = $state('');
 	let tabs = $state<Tab[]>([{ id: 'boot', title: 'untitled.md', path: '', dirty: false }]);
@@ -141,10 +142,15 @@
 				});
 			}
 		}
-		// Close TOC on mobile after clicking
-		if (window.innerWidth < 768) {
-			showTOC = false;
-		}
+		// The panel covers the preview here, so uncover the heading.
+		if (narrow && tocVisible) toggleTOC();
+	}
+
+	function toggleTOC() {
+		showTOC = !tocVisible;
+		if (showTOC && narrow) settingsOpen = recentOpen = false;
+		saveTOCState();
+		void persistUiSettings();
 	}
 
 	// Responsive state
@@ -474,6 +480,11 @@ let isResizingSidebar = $state(false);
 let isResizingEditor = $state(false);
 let isResizingTOC = $state(false);
 
+	let panelAreaWidth = $state(0);
+	/** Too narrow for the editor, the preview and two side panels: show one panel, over the preview. */
+	const narrow = $derived(panelAreaWidth > 0 && panelAreaWidth < tocWidth + 700);
+	const tocVisible = $derived(showTOC && tocItems.length > 0 && !(narrow && (settingsOpen || recentOpen)));
+
 // Load saved layout from platform settings
 function clamp(value: number, min: number, max: number, fallback: number): number {
 	if (!Number.isFinite(value)) return fallback;
@@ -561,7 +572,18 @@ async function resetLayout() {
 		void platform.setDirty(dirtyTabs);
 	});
 
+	function openFind() {
+		findOpen = true;
+		findRef?.focus();
+	}
+
 	function onKey(e: KeyboardEvent) {
+		if (e.key === 'F1' && !e.shiftKey) {
+			e.preventDefault();
+			helpOpen = !helpOpen;
+			return;
+		}
+		if (helpOpen) return;
 		if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
 		// On a non-Latin layout e.key is the local letter; use the physical key.
 		const key = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code.replace(/^Key/, '').toLowerCase();
@@ -573,8 +595,9 @@ async function resetLayout() {
 		if (key === 's') run(() => saveCurrent(e.shiftKey));
 		else if (e.shiftKey) return;
 		else if (key === 'o') run(openFile);
-		else if (key === 'f') run(() => (findOpen = true));
+		else if (key === 'f' || key === 'h') run(openFind);
 		else if (key === 't') run(newTab);
+		else if (key === 'w') run(() => closeTab(activeTabId));
 		else if (key === 'p') run(handlePrint);
 	}
 
@@ -981,7 +1004,13 @@ async function resetLayout() {
 	// Formatting shortcuts when the focus is outside the editor. Inside it,
 	// CodeMirror has already handled the key.
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+		if (event.defaultPrevented || helpOpen) return;
+		if (event.key === 'Escape') {
+			if (settingsOpen || recentOpen) settingsOpen = recentOpen = false;
+			else if (narrow && tocVisible) toggleTOC();
+			return;
+		}
+		if (event.altKey || !(event.ctrlKey || event.metaKey)) return;
 		const key = event.key.toLowerCase();
 		if (key !== 'b' && key !== 'i') return;
 		event.preventDefault();
@@ -1037,6 +1066,17 @@ async function resetLayout() {
 		}
 	}
 
+	/** Move a pane border with the arrow keys. */
+	function handleResizeKey(event: KeyboardEvent, pane: 'sidebar' | 'editor' | 'toc') {
+		const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+		if (!step) return;
+		event.preventDefault();
+		if (pane === 'sidebar') sidebarWidth = Math.max(150, Math.min(500, sidebarWidth + step * 20));
+		else if (pane === 'editor') editorWidthPercent = Math.max(20, Math.min(80, editorWidthPercent + step * 2));
+		else tocWidth = Math.max(150, Math.min(400, tocWidth - step * 20));
+		finishResize(pane !== 'toc');
+	}
+
 	// Handle mouse up to stop resizing
 	function handleResizeEnd() {
 		if (isResizingSidebar || isResizingEditor || isResizingTOC) {
@@ -1046,20 +1086,24 @@ async function resetLayout() {
 			isResizingTOC = false;
 			document.body.style.cursor = '';
 			document.body.style.userSelect = '';
-			saveLayoutState();
-			void persistUiSettings();
+			finishResize(needsRemeasure);
+		}
+	}
 
-			// Re-measure sections after resize (affects wrapped text width)
-			if (needsRemeasure) {
-				// Use multiple animation frames to ensure layout has settled
+	function finishResize(needsRemeasure: boolean) {
+		saveLayoutState();
+		void persistUiSettings();
+
+		// Re-measure sections after resize (affects wrapped text width)
+		if (needsRemeasure) {
+			// Use multiple animation frames to ensure layout has settled
+			requestAnimationFrame(() => {
 				requestAnimationFrame(() => {
 					requestAnimationFrame(() => {
-						requestAnimationFrame(() => {
-							syncSectionDimensions();
-						});
+						syncSectionDimensions();
 					});
 				});
-			}
+			});
 		}
 	}
 
@@ -1105,12 +1149,16 @@ async function resetLayout() {
 					}}
 				/>
 			{#if !isMobile && (appState.autoHideUI ? showSidebar : showDesktopSidebar)}
-				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
 				<div
 					class="resize-handle resize-handle-sidebar"
 					onmousedown={startSidebarResize}
+					onkeydown={(e) => handleResizeKey(e, 'sidebar')}
 					role="separator"
+					tabindex="0"
 					aria-orientation="vertical"
+					aria-label={t('resizePane')}
+					aria-valuenow={Math.round(sidebarWidth)}
 				></div>
 			{/if}
 		</div>
@@ -1134,13 +1182,13 @@ async function resetLayout() {
 						<path d="M1 2.75A.75.75 0 011.75 2h12.5a.75.75 0 010 1.5H1.75A.75.75 0 011 2.75zm0 5A.75.75 0 011.75 7h12.5a.75.75 0 010 1.5H1.75A.75.75 0 011 7.75zM1.75 12a.75.75 0 000 1.5h12.5a.75.75 0 000-1.5H1.75z"/>
 					</svg>
 				</button>
-				<Toolbar editor={editorRef} onPrint={handlePrint} onResetLayout={resetLayout} onviewtoggle={() => { void persistUiSettings(); }} />
+				<Toolbar editor={editorRef} onPrint={handlePrint} onResetLayout={resetLayout} />
 				<div class="status-area">
 					<button
 						class="toc-btn"
-						class:active={showTOC}
+						class:active={tocVisible}
 						title={t('tableOfContents')}
-						onclick={() => { showTOC = !showTOC; saveTOCState(); void persistUiSettings(); }}
+						onclick={toggleTOC}
 						disabled={tocItems.length === 0}
 					>
 						<svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
@@ -1209,6 +1257,7 @@ async function resetLayout() {
 				onnew={newTab}
 			/>
 			<FindReplace
+				bind:this={findRef}
 				open={findOpen}
 				onclose={() => (findOpen = false)}
 				onfind={(q, opts) => {
@@ -1218,7 +1267,7 @@ async function resetLayout() {
 				}}
 				onreplace={(q, rep, opts) => editorRef?.replace(q, rep, opts.caseSensitive, !!opts.all)}
 			/>
-			<div class="editor-preview-wrapper">
+			<div class="editor-preview-wrapper" class:narrow bind:clientWidth={panelAreaWidth}>
 				<div class="editor-preview-container">
 						{#if !appState.viewOnlyMode && !isMobile}
 							<!-- Desktop: split view — editor and preview side by side -->
@@ -1231,12 +1280,16 @@ async function resetLayout() {
 									onscroll={handleEditorScroll}
 								/>
 							</div>
-							<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+							<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
 							<div
 								class="resize-handle resize-handle-editor"
 								onmousedown={startEditorResize}
+								onkeydown={(e) => handleResizeKey(e, 'editor')}
 								role="separator"
+								tabindex="0"
 								aria-orientation="vertical"
+								aria-label={t('resizePane')}
+								aria-valuenow={Math.round(editorWidthPercent)}
 							></div>
 							<div class="preview-pane" onpointerover={handlePreviewPointerOver}>
 								<Preview
@@ -1289,20 +1342,24 @@ async function resetLayout() {
 				</div>
 
 				<!-- Table of Contents Panel (Right side) -->
-				{#if showTOC && tocItems.length > 0}
+				{#if tocVisible}
 					<aside class="toc-panel" style="width: {tocWidth}px;">
-						<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+						<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
 						<div
 							class="toc-resize-handle"
 							onmousedown={startTOCResize}
+							onkeydown={(e) => handleResizeKey(e, 'toc')}
 							role="separator"
+							tabindex="0"
 							aria-orientation="vertical"
+							aria-label={t('resizePane')}
+							aria-valuenow={Math.round(tocWidth)}
 						></div>
 						<div class="toc-header">
 							<span>{t('tableOfContents')}</span>
 							<button
 								class="toc-close"
-								onclick={() => { showTOC = false; saveTOCState(); void persistUiSettings(); }}
+								onclick={toggleTOC}
 								aria-label={t('closeTableOfContents')}
 							>
 								<svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
@@ -1459,8 +1516,6 @@ async function resetLayout() {
 
 	/* Resize handles */
 	.resize-handle {
-		width: 2px;
-		background: transparent;
 		cursor: col-resize;
 		flex-shrink: 0;
 		transition: background-color 0.15s;
@@ -1468,9 +1523,10 @@ async function resetLayout() {
 	}
 
 	.resize-handle:hover,
-	.resize-handle:active {
+	.resize-handle:active,
+	.resize-handle:focus-visible {
 		background: var(--accent, #58a6ff);
-		width: 4px;
+		outline: 1px solid var(--accent, #58a6ff);
 	}
 
 	.resize-handle-sidebar {
@@ -1478,15 +1534,20 @@ async function resetLayout() {
 		right: 0;
 		top: 0;
 		bottom: 0;
+		width: 6px;
 	}
 
 	.resize-handle-editor {
+		position: relative;
+		width: 2px;
 		background: var(--border, #30363d);
 	}
 
-	.resize-handle-editor:hover,
-	.resize-handle-editor:active {
-		background: var(--accent, #58a6ff);
+	/* The visible line is thin; the area that takes the mouse is 8px wide. */
+	.resize-handle-editor::before {
+		content: '';
+		position: absolute;
+		inset: 0 -3px;
 	}
 
 	/* Toolbar auto-hide */
@@ -1527,8 +1588,8 @@ async function resetLayout() {
 	.status-area {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		padding: 0 12px;
+		gap: 4px;
+		padding: 0 12px 0 4px;
 		font-size: 12px;
 		flex-shrink: 0;
 		margin-left: auto;
@@ -1595,12 +1656,20 @@ async function resetLayout() {
 	}
 
 	.unsaved-dot {
-		color: #d29922;
+		color: var(--warning, #d29922);
 		font-size: 14px;
 	}
 
 	.saving {
-		color: #d29922;
+		color: var(--warning, #d29922);
+	}
+
+	/* The tab and the view button show the same; the tools need the space. */
+	@media (max-width: 1400px) {
+		.view-mode-badge,
+		.file-name {
+			display: none;
+		}
 	}
 
 	.saved {
@@ -1613,6 +1682,16 @@ async function resetLayout() {
 		flex: 1;
 		display: flex;
 		overflow: hidden;
+		position: relative;
+	}
+
+	.editor-preview-wrapper.narrow > :global(aside) {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 20;
+		box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
 	}
 
 	.editor-preview-container {
@@ -1670,14 +1749,15 @@ async function resetLayout() {
 		left: 0;
 		top: 0;
 		bottom: 0;
-		width: 4px;
+		width: 6px;
 		cursor: col-resize;
 		background: transparent;
 		transition: background-color 0.15s;
 		z-index: 10;
 	}
 
-	.toc-resize-handle:hover {
+	.toc-resize-handle:hover,
+	.toc-resize-handle:focus-visible {
 		background: var(--accent, #58a6ff);
 	}
 
@@ -1766,8 +1846,8 @@ async function resetLayout() {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 24px;
-		height: 24px;
+		width: 28px;
+		height: 28px;
 		padding: 0;
 		border: none;
 		background: transparent;

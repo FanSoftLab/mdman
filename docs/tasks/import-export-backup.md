@@ -10,7 +10,7 @@ Create a **backup** of all **notes**, **folders**, and settings; restore from a 
 ## Procedure
 
 ### Export All Data (Backup)
-1. Open **Help** panel (`Ctrl+H`) → **Licenses** tab (or use empty state).
+1. Open **Help** panel (`F1`) → **Licenses** tab (or use empty state).
 2. Click **Download Backup** (or from empty state: **Import Backup** → select file → **Export**).
 3. Browser downloads `mdman-backup-<timestamp>.json`.
 4. Save this file for recovery or migration.

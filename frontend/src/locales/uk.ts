@@ -64,6 +64,8 @@ const uk: Record<string, string> = {
   shortcutFindReplace: 'Пошук і заміна',
   shortcutNewTab: 'Нова вкладка',
   shortcutCloseTab: 'Закрити вкладку',
+  shortcutSyntaxHelp: 'Скорочення Markdown (у редакторі)',
+  resizePane: 'Змінити ширину панелі',
   welcomeTitle: 'Вітаємо',
   noFile: 'Файл не вибрано',
   langEnglish: 'English',

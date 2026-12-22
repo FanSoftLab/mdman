@@ -38,11 +38,13 @@ Click **More Options** (three dots) to access:
 7. **Sync Scroll**: Toggles synchronized scrolling between **editor** and **preview**.
 8. **Reset Layout**: Resets pane widths to defaults.
 
+In a narrow window, the buttons that do not fit are in the **More options** menu.
+
 ### View and File Actions (Rightmost Group)
 1. **Table of Contents** (TOC): Toggles **TOC** panel on right.
 2. **Recent Files**: Opens **Recent Files** panel.
 3. **Settings**: Opens **Settings** panel.
-4. **Help** (`Ctrl+H`): Opens **Help** panel.
+4. **Help** (`F1`): Opens **Help** panel.
 5. **Find & Replace** (`Ctrl+H`): Opens find/replace dialog.
 6. **Save** (`Ctrl+S`): Saves current **note**.
 7. **Save As** (`Ctrl+Shift+S`): Saves current **note** with new name.

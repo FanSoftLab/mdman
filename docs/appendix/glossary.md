@@ -17,7 +17,7 @@
 | folder | A directory in the workspace that contains notes or other folders. | Explorer, file tree | directory, dir | тека |
 | GFM | GitHub Flavored Markdown — the Markdown dialect mdman supports (tables, task lists, strikethrough, autolinks). | Concept, reference | GitHub Markdown | GFM |
 | heading | A Markdown heading level 1–6 (`#` to `######`). | Toolbar, context menu | header, title | заголовок |
-| help panel | The in-app documentation dialog with overview, shortcuts, about, and licenses. | Toolbar, shortcut `Ctrl+H` | help dialog, documentation | довідка |
+| help panel | The in-app documentation dialog with overview, shortcuts, about, and licenses. | Toolbar, shortcut `F1` | help dialog, documentation | довідка |
 | horizontal rule | A thematic break in Markdown (`---`). | Toolbar, context menu | divider, line | горизонтальна лінія |
 | inline code | Monospaced text within a line, wrapped in backticks (`` `code` ``). | Toolbar, context menu | code span | вбудований код |
 | KaTeX | A fast math typesetting library for rendering LaTeX-like formulas in the preview. | Concept, toolbar | math renderer | KaTeX |

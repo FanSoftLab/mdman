@@ -8,6 +8,7 @@
   --border: #30363d;
   --accent: #58a6ff;
   --accent-soft: #1f6feb22;
+  --warning: #d29922;
   --scrollbar-thumb-hover: #484f58;
   color-scheme: dark;
 }
@@ -21,6 +22,7 @@ html[data-theme="light"] {
   --border: #d0d7de;
   --accent: #0969da;
   --accent-soft: #0969da1a;
+  --warning: #9a6700;
   --scrollbar-thumb-hover: #c8ced4;
   color-scheme: light;
 }

@@ -64,6 +64,8 @@ const en: Record<string, string> = {
   shortcutFindReplace: 'Find & replace',
   shortcutNewTab: 'New tab',
   shortcutCloseTab: 'Close tab',
+  shortcutSyntaxHelp: 'Markdown shortcuts (in the editor)',
+  resizePane: 'Resize pane',
   welcomeTitle: 'Welcome',
   noFile: 'No file selected',
   langEnglish: 'English',

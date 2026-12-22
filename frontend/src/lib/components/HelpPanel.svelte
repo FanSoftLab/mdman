@@ -8,6 +8,13 @@
   type Section = 'overview' | 'shortcuts' | 'about' | 'licenses';
   let section = $state<Section>('overview');
   let searchQuery = $state('');
+  let dialog: HTMLDialogElement;
+
+  // A modal dialog keeps the focus inside, closes on Esc and returns the focus.
+  $effect(() => {
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  });
 
   // Main components inside the app; third-party-licenses.txt has all of them.
   const licenses = [
@@ -65,9 +72,10 @@
   }
 </script>
 
-{#if open}
-  <div class="help-overlay" role="presentation" onclick={onclose}>
-    <div class="help-dialog" role="dialog" aria-label={t('helpTitle')} onclick={(e) => e.stopPropagation()}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog class="help-dialog" bind:this={dialog} aria-label={t('helpTitle')} {onclose} onclick={(e) => { if (e.target === dialog) onclose?.(); }}>
+  {#if open}
+    <div class="help-layout">
       <header>
         <h2>{t('helpTitle')}</h2>
         <input class="search" type="search" placeholder={t('search')} bind:value={searchQuery} />
@@ -95,6 +103,9 @@
                 <tr><td><kbd>Ctrl</kbd>+<kbd>H</kbd></td><td>{t('shortcutFindReplace')}</td></tr>
                 <tr><td><kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>{t('shortcutNewTab')}</td></tr>
                 <tr><td><kbd>Ctrl</kbd>+<kbd>W</kbd></td><td>{t('shortcutCloseTab')}</td></tr>
+                <tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td>{t('print')}</td></tr>
+                <tr><td><kbd>F1</kbd></td><td>{t('help')}</td></tr>
+                <tr><td><kbd>Shift</kbd>+<kbd>F1</kbd></td><td>{t('shortcutSyntaxHelp')}</td></tr>
               </tbody>
             </table>
           {:else if section === 'about'}
@@ -136,21 +147,21 @@
         <button class="close-btn" onclick={onclose}>{t('close')}</button>
       </footer>
     </div>
-  </div>
-{/if}
+  {/if}
+</dialog>
 
 <style>
-  .help-overlay {
-    position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 1100;
-    display: flex; align-items: center; justify-content: center; padding: 24px;
-  }
+  .help-dialog::backdrop { background: rgba(0,0,0,.55); }
+  .help-layout { display: flex; flex-direction: column; height: 100%; }
   .help-dialog {
+    padding: 0;
     width: min(960px, 96vw); height: min(680px, 92vh);
+    max-width: none; max-height: none;
     background: var(--bg-elevated, #161b22);
     color: var(--fg, #e6edf3);
     border: 1px solid var(--border, #30363d);
     border-radius: 10px;
-    display: flex; flex-direction: column; overflow: hidden;
+    overflow: hidden;
     box-shadow: 0 16px 48px rgba(0,0,0,.45);
   }
   header {

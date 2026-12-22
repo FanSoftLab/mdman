@@ -38,8 +38,9 @@
           class="x"
           role="button"
           tabindex="0"
+          aria-label={t('shortcutCloseTab')}
           onclick={(e) => { e.stopPropagation(); onclose?.(tab.id); }}
-          onkeydown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onclose?.(tab.id); } }}
+          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onclose?.(tab.id); } }}
         >×</span>
       </button>
     {/each}
@@ -60,9 +61,12 @@
   }
   .tab.active { background: var(--bg, #0d1117); color: var(--fg, #e6edf3); }
   .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dot { color: #d29922; font-size: 10px; }
-  .x { opacity: 0.5; padding: 0 2px; border-radius: 3px; }
-  .x:hover { opacity: 1; background: var(--bg-hover, #21262d); }
+  .dot { color: var(--warning, #d29922); font-size: 10px; }
+  .x {
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 24px; height: 24px; margin-right: -6px; border-radius: 4px; font-size: 14px;
+  }
+  .x:hover { color: var(--fg, #e6edf3); background: var(--bg-hover, #21262d); }
   .add {
     border: none; background: transparent; color: var(--fg-muted, #8b949e); padding: 0 12px; cursor: pointer; font-size: 16px;
   }

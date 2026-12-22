@@ -15,7 +15,7 @@ Complete list of keyboard shortcuts in mdman. Source: `frontend/src/lib/componen
 | `Ctrl+F` | Find | `shortcutFind` | Opens find bar |
 | `Ctrl+H` | Find & Replace | `shortcutFindReplace` | Opens find/replace dialog |
 | `Ctrl+P` | Print | `print` | Opens print dialog |
-| `Ctrl+H` (UI focused) | Toggle **Help** Panel | `helpTitle` | Dual-purpose: see Editor shortcuts |
+| `F1` | Toggle **Help** Panel | `help` | Works everywhere |
 
 ## Editor Shortcuts (Editor Focused)
 
@@ -68,13 +68,13 @@ Complete list of keyboard shortcuts in mdman. Source: `frontend/src/lib/componen
 | `Ctrl+F` | Find | CodeMirror `searchKeymap` |
 | `F3` / `Enter` | Find Next | CodeMirror `searchKeymap` |
 | `Shift+F3` / `Shift+Enter` | Find Previous | CodeMirror `searchKeymap` |
-| `Esc` | Close **Help** Panel / Context Menu | Custom |
+| `Esc` | Close **Help** Panel, context menu, or side panel | Custom |
 
 ### Help Overlay
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+H` (Editor focused) | Toggle **Help** Overlay in **Editor** |
+| `Shift+F1` | Toggle **Help** Overlay in **Editor** |
 
 ## Context Menu Shortcuts (Right-Click Menu)
 
@@ -107,7 +107,6 @@ Example: `Ctrl+B` → `Cmd+B`, `Ctrl+Alt+1` → `Cmd+Option+1`.
 - Shortcuts defined in `Editor.svelte` custom keymap (highest precedence).
 - CodeMirror default keymap filtered to remove conflicts (`Ctrl+B`, `Ctrl+I`, `Ctrl+\``).
 - Global shortcuts in `App.svelte` `onKey` handler.
-- `Ctrl+H` dual behavior: **Help** panel when UI focused, Find & Replace when **editor** focused.
 
 ## Related Topics
 - [Use Keyboard Shortcuts](../tasks/use-keyboard-shortcuts.md)

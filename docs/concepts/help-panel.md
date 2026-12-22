@@ -1,13 +1,13 @@
 # Help Panel
 
 ## Purpose
-In-app documentation accessible via **Help** button (`Ctrl+H`).
+In-app documentation accessible via **Help** button (`F1`).
 
 ## What It Is
 A modal dialog with four tabs: **Overview**, **Shortcuts**, **About**, **Licenses**. Includes search filter.
 
 ## Key Behaviors
-- **Open**: Click **Help** in **toolbar** or press `Ctrl+H` (when UI focused).
+- **Open**: Click **Help** in **toolbar** or press `F1`.
 - **Search**: Filters content across all tabs in real time.
 - **Tabs**:
   - **Overview**: App description, key features.

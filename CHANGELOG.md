@@ -20,7 +20,17 @@ Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 - Full license texts of all components in **Help** → **Licenses**. `./build.sh licenses` collects them.
 - The Linux AppImage contains the license files of all bundled Debian libraries and links to their source code.
 
+### Changed
+- Formatting buttons that do not fit in the toolbar move to the **More options** menu.
+- In a narrow window, one side panel opens over the preview.
+- `Ctrl+H` opens find and replace everywhere. `F1` opens **Help**, `Shift+F1` the Markdown shortcuts of the editor.
+- Pane borders are easier to grab and move with the arrow keys.
+- Diagram menu icons are monochrome and match the diagram type.
+
 ### Fixed
+- `Ctrl+W` closes the tab. `Esc` closes **Help** and the side panels.
+- Line numbers in the dark theme have enough contrast.
+- The context menu of the editor uses the selected language.
 - Unsaved edits are kept when you switch tabs. Each tab has its own undo history.
 - A save during a tab switch no longer writes one file into another. An unreadable file is no longer replaced with an empty one.
 - Files are written atomically. CRLF line endings are kept. Files that are not UTF-8 are refused instead of damaged.

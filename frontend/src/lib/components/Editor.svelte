@@ -321,7 +321,7 @@
 			},
 			'.cm-gutters': {
 				backgroundColor: '#0d1117',
-				color: '#484f58',
+				color: '#7d8590',
 				borderRight: '1px solid #30363d'
 			},
 			'.cm-activeLineGutter': {
@@ -733,7 +733,7 @@
 
 					// Help overlay
 					{
-						key: 'Ctrl-h',
+						key: 'Shift-F1',
 						run: () => {
 							showHelpOverlay = !showHelpOverlay;
 							return true;
@@ -1053,7 +1053,7 @@
 			shortcut: 'Ctrl+B',
 			action: handleBoldSelection,
 			style: 'bold',
-			displayText: t('fmtBold')
+			displayText: 'fmtBold'
 		},
 		{
 			label: 'Italic',
@@ -1061,7 +1061,7 @@
 			shortcut: 'Ctrl+I',
 			action: handleItalicSelection,
 			style: 'italic',
-			displayText: t('fmtItalic')
+			displayText: 'fmtItalic'
 		},
 		{
 			label: 'Strikethrough',
@@ -1069,7 +1069,7 @@
 			shortcut: 'Ctrl+~',
 			action: handleStrikethroughSelection,
 			style: 'strikethrough',
-			displayText: t('fmtStrikethrough')
+			displayText: 'fmtStrikethrough'
 		},
 		{
 			label: 'Code',
@@ -1077,7 +1077,7 @@
 			shortcut: 'Ctrl+`',
 			action: handleSmartCodeSelection,
 			style: 'code',
-			displayText: t('fmtCode')
+			displayText: 'fmtCode'
 		}
 	];
 
@@ -1088,7 +1088,7 @@
 			shortcut: 'Ctrl+.',
 			action: handleBulletListSelection,
 			style: 'normal',
-			displayText: t('fmtBulletList')
+			displayText: 'fmtBulletList'
 		},
 		{
 			label: 'Numbered List',
@@ -1096,7 +1096,7 @@
 			shortcut: 'Ctrl+Shift+.',
 			action: handleNumberedListSelection,
 			style: 'normal',
-			displayText: t('fmtNumberedList')
+			displayText: 'fmtNumberedList'
 		}
 	];
 
@@ -1115,7 +1115,8 @@
 	// Markdown categories for advanced/niche options
 	const markdownCategories = [
 		{
-			name: t('categoryHeading'),
+			id: 'Heading',
+			name: 'categoryHeading',
 			items: [
 				{
 					label: '# Heading 1',
@@ -1123,7 +1124,7 @@
 					shortcut: 'Ctrl+Alt+1',
 					action: () => handleHeadingSelection(1),
 					style: 'normal',
-					displayText: t('fmtHeading1')
+					displayText: 'fmtHeading1'
 				},
 				{
 					label: '## Heading 2',
@@ -1131,7 +1132,7 @@
 					shortcut: 'Ctrl+Alt+2',
 					action: () => handleHeadingSelection(2),
 					style: 'normal',
-					displayText: t('fmtHeading2')
+					displayText: 'fmtHeading2'
 				},
 				{
 					label: '### Heading 3',
@@ -1139,7 +1140,7 @@
 					shortcut: 'Ctrl+Alt+3',
 					action: () => handleHeadingSelection(3),
 					style: 'normal',
-					displayText: t('fmtHeading3')
+					displayText: 'fmtHeading3'
 				},
 				{
 					label: '#### Heading 4',
@@ -1147,7 +1148,7 @@
 					shortcut: 'Ctrl+Alt+4',
 					action: () => handleHeadingSelection(4),
 					style: 'normal',
-					displayText: t('fmtHeading4')
+					displayText: 'fmtHeading4'
 				},
 				{
 					label: '##### Heading 5',
@@ -1155,7 +1156,7 @@
 					shortcut: 'Ctrl+Alt+5',
 					action: () => handleHeadingSelection(5),
 					style: 'normal',
-					displayText: t('fmtHeading5')
+					displayText: 'fmtHeading5'
 				},
 				{
 					label: '###### Heading 6',
@@ -1163,12 +1164,13 @@
 					shortcut: 'Ctrl+Alt+6',
 					action: () => handleHeadingSelection(6),
 					style: 'normal',
-					displayText: t('fmtHeading6')
+					displayText: 'fmtHeading6'
 				}
 			]
 		},
 		{
-			name: t('categoryBlock'),
+			id: 'Block',
+			name: 'categoryBlock',
 			items: [
 				{
 					label: 'Code Block',
@@ -1176,7 +1178,7 @@
 					shortcut: 'Ctrl+`',
 					action: handleCodeBlockSelection,
 					style: 'code',
-					displayText: t('fmtCodeBlock')
+					displayText: 'fmtCodeBlock'
 				},
 				{
 					label: 'Task (unchecked)',
@@ -1184,7 +1186,7 @@
 					shortcut: '',
 					action: handleTaskListSelection,
 					style: 'normal',
-					displayText: t('fmtTask')
+					displayText: 'fmtTask'
 				},
 				{
 					label: 'Blockquote',
@@ -1192,71 +1194,65 @@
 					shortcut: 'Ctrl+Q',
 					action: handleQuoteSelection,
 					style: 'normal',
-					displayText: t('fmtBlockquote')
+					displayText: 'fmtBlockquote'
 				},
 				{
 					label: 'Horizontal Rule',
 					insert: '---',
 					shortcut: '',
 					style: 'normal',
-					displayText: t('fmtHorizontalRule')
+					displayText: 'fmtHorizontalRule'
 				}
 			]
 		},
 		{
-			name: t('categoryExtra'),
+			id: 'Extra',
+			name: 'categoryExtra',
 			items: [
 				{
 					label: 'Link',
 					insert: '[text](url)',
 					shortcut: 'Ctrl+K',
 					style: 'normal',
-					displayText: t('fmtLink')
+					displayText: 'fmtLink'
 				},
 				{
 					label: 'Image',
 					insert: '![alt](url)',
 					shortcut: '',
 					style: 'normal',
-					displayText: t('fmtImage')
+					displayText: 'fmtImage'
 				},
 				{
 					label: 'Table',
 					insert: '| A | B | C |\n|---|---|---|\n| 1 | 2 | 3 |',
 					shortcut: '',
 					style: 'normal',
-					displayText: t('fmtTable')
+					displayText: 'fmtTable'
 				}
 			]
 		},
 		{
-			name: t('categoryOther'),
+			id: 'Other',
+			name: 'categoryOther',
 			items: [
 				{
 					label: 'Inline Math',
 					insert: '$x = y$',
 					shortcut: '',
 					style: 'normal',
-					displayText: t('fmtInlineMath')
+					displayText: 'fmtInlineMath'
 				},
 				{
 					label: 'Mermaid Diagram',
 					insert: '```mermaid\ngraph TD\nA --> B\n```',
 					shortcut: '',
 					style: 'code',
-					displayText: t('fmtMermaidDiagram')
+					displayText: 'fmtMermaidDiagram'
 				}
 			]
 		}
 	];
-
-	// Selection analysis state
-	let selectionInfo = $state<{
-		isMultiline: boolean;
-		isSingleWord: boolean;
-		isWholeLine: boolean;
-		lineCount: number;
-	}>({ isMultiline: false, isSingleWord: false, isWholeLine: false, lineCount: 0 });
 
 	// Keyboard event handler for global shortcuts
 	function handleKeyDown(event: KeyboardEvent) {
@@ -1345,26 +1341,7 @@
 		const editor = document.querySelector('.cm-editor');
 		if (editor && !editor.contains(event.target as Node)) return;
 
-		// Check if text is selected and analyze selection
-		if (view) {
-			const { from, to } = view.state.selection.main;
-			hasSelection = from !== to;
-
-			if (hasSelection) {
-				const selectedText = view.state.sliceDoc(from, to);
-				const lines = selectedText.split('\n');
-				const lineCount = lines.length;
-				const isMultiline = lineCount > 1;
-				const isSingleWord = !isMultiline && !/\s/.test(selectedText);
-
-				// Check if selection is whole line(s)
-				const lineFrom = view.state.doc.lineAt(from);
-				const lineTo = view.state.doc.lineAt(to);
-				const isWholeLine = from === lineFrom.from && to === lineTo.to;
-
-				selectionInfo = { isMultiline, isSingleWord, isWholeLine, lineCount };
-			}
-		}
+		if (view) hasSelection = !view.state.selection.main.empty;
 
 		contextMenu = {
 			x: event.clientX,
@@ -1654,7 +1631,7 @@
 				border: 'none',
 				borderRight: '1px solid #d0d7de'
 			},
-			'.cm-activeLineGutter': { backgroundColor: '#eaeef2' },
+			'.cm-activeLineGutter': { backgroundColor: '#eaeef2', color: '#1f2328' },
 			'&::-webkit-scrollbar-track': { background: '#ffffff' },
 			'&::-webkit-scrollbar-thumb': {
 				background: '#d0d7de',
@@ -2200,7 +2177,7 @@
 					onclick={() => insertMarkdown(item.insert, item.action)}
 					title={item.shortcut}
 				>
-					<span class="item-label">{item.displayText}</span>
+					<span class="item-label">{t(item.displayText)}</span>
 					{#if item.shortcut}
 						<span class="item-shortcut">{item.shortcut}</span>
 					{/if}
@@ -2211,12 +2188,11 @@
 			{#each commonListItems as item (item.label)}
 				<button
 					class="context-item context-item-formatted"
-					class:item-code={item.style === 'code' && item.displayText !== 'Block'}
-					class:item-code-block={item.displayText === 'Block'}
+					class:item-code={item.style === 'code'}
 					onclick={() => insertMarkdown(item.insert, item.action)}
 					title={item.shortcut}
 				>
-					<span class="item-label">{item.displayText}</span>
+					<span class="item-label">{t(item.displayText)}</span>
 					{#if item.shortcut}
 						<span class="item-shortcut">{item.shortcut}</span>
 					{/if}
@@ -2260,76 +2236,39 @@
 
 		{/if}
 		{#if !hasSelection}
-			{#each markdownCategories as category (category.name)}
+			{#each markdownCategories as category (category.id)}
 				<div class="category-wrapper" onmouseleave={() => (hoveredCategory = null)}>
 					<button
 						class="context-item category-btn"
-						onmouseenter={() => (hoveredCategory = category.name)}
+						onmouseenter={() => (hoveredCategory = category.id)}
 						onkeydown={(e) => {
 							if (e.key === 'Enter' || e.key === ' ') {
-								hoveredCategory = hoveredCategory === category.name ? null : category.name;
+								hoveredCategory = hoveredCategory === category.id ? null : category.id;
 							}
 						}}
 					>
-						{@html categoryIcons[category.name] || categoryIcons['Other']}
-						<span class="category-label">{category.name}</span>
+						{@html categoryIcons[category.id]}
+						<span class="category-label">{t(category.name)}</span>
 						<svg class="arrow" viewBox="0 0 24 24" fill="currentColor" width="11" height="11">
 							<path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z" />
 						</svg>
 					</button>
 
 					<!-- Category Submenu -->
-					{#if hoveredCategory === category.name}
+					{#if hoveredCategory === category.id}
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div class="editor-context-submenu" role="menu" use:adjustSubMenuPosition>
-							{#each category.items.filter((item) => {
-								// Filter based on selection context
-								if (!hasSelection) return true; // Show all when no selection
-
-								// Heading: always available (can apply to lines or selection)
-								if (category.name === 'Heading') return true;
-
-								// Block items: contextual filtering
-								if (category.name === 'Block') {
-									// Task: always available
-									if (item.displayText === 'Task') return true;
-									// Quote: available for any selection
-									if (item.displayText === 'Quote') return true;
-									// HR: only when no selection or whole line
-									if (item.displayText === 'HR') return !hasSelection || selectionInfo.isWholeLine;
-									return true;
-								}
-
-								// Extra: Link works with any selection, others need context
-								if (category.name === 'Extra') {
-									if (item.displayText === 'Link') return true;
-									// Image and Table: better without complex multiline selection
-									return !selectionInfo.isMultiline || selectionInfo.lineCount <= 1;
-								}
-
-								// Other: Math for inline/single-line, Diagram for multiline
-								if (category.name === 'Other') {
-									if (item.displayText === 'Math') return !selectionInfo.isMultiline || selectionInfo.isSingleWord;
-									if (item.displayText === 'Diagram') return selectionInfo.isMultiline;
-									return true;
-								}
-
-								return true;
-							}) as item (item.label)}
+							{#each category.items as item (item.label)}
 								<button
 									class="context-item context-item-formatted"
-									class:item-code={item.style === 'code' &&
-										item.displayText !== 'Block' &&
-										item.displayText !== 'Diagram'}
-									class:item-code-block={item.displayText === 'Block' && category.name !== 'Math'}
-									class:item-mermaid={item.displayText === 'Diagram' ||
-										item.label === 'Mermaid Diagram'}
+									class:item-code={item.style === 'code' && item.label !== 'Mermaid Diagram'}
+									class:item-mermaid={item.label === 'Mermaid Diagram'}
 									onclick={() => insertMarkdown(item.insert, item.action)}
 									title={item.shortcut}
 									role="menuitem"
 								>
 									<span class="item-label">
-										{item.displayText || item.label}
+										{t(item.displayText)}
 									</span>
 									{#if item.shortcut}
 										<span class="item-shortcut">{item.shortcut}</span>
@@ -2675,12 +2614,6 @@
 
 	/* Code styling - only style the label text, not the button */
 	.item-code .item-label,
-	.item-code-block .item-label {
-		font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
-		color: var(--accent, #79c0ff);
-		font-weight: 500;
-	}
-
 	.item-mermaid .item-label {
 		font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
 		color: var(--fg, #7ee787);
@@ -2698,10 +2631,6 @@
 	}
 
 	.context-item-formatted.item-code:hover .item-label,
-	.context-item-formatted.item-code-block:hover .item-label {
-		color: var(--accent, #a5d6ff);
-	}
-
 	/* Help Overlay Styles - matching editor theme */
 	.help-overlay {
 		position: fixed;

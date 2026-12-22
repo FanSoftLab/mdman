@@ -63,7 +63,9 @@ Perform common actions quickly using keyboard shortcuts.
 | `F3` / `Enter` | Find Next | Find dialog open |
 | `Shift+F3` / `Shift+Enter` | Find Previous | Find dialog open |
 | `Ctrl+P` | Print | Anywhere |
-| `Ctrl+H` | Toggle **Help** Panel | Anywhere |
+| `F1` | Toggle **Help** Panel | Anywhere |
+| `Shift+F1` | Toggle Markdown shortcuts | **Editor** focused |
+| `Esc` | Close **Help**, the open menu, or the side panel | Anywhere |
 
 ### Multi-Selection (CodeMirror)
 | Shortcut | Action |
@@ -77,7 +79,7 @@ Perform common actions quickly using keyboard shortcuts.
 - Line-based shortcuts affect the current line or selection lines.
 
 ## Verification
-- Open **Help** panel (`Ctrl+H`) → **Shortcuts** tab — all listed shortcuts work.
+- Open **Help** panel (`F1`) → **Shortcuts** tab — all listed shortcuts work.
 - Test each shortcut in context — action matches table.
 
 ## Recovery / Common Errors
@@ -85,13 +87,11 @@ Perform common actions quickly using keyboard shortcuts.
 | Error / Situation | Cause | Corrective Action |
 |---|---|---|
 | Shortcut does nothing | Wrong pane focused (e.g., **preview** for formatting) | Click **editor** pane; retry |
-| `Ctrl+H` opens Find & Replace instead of **Help** | **Editor** focused | Click **toolbar** or **sidebar**; press `Ctrl+H` |
 | `Ctrl+D` deletes line | Browser default behavior | Use in **editor** only; CodeMirror captures it there |
 | Shortcut conflicts with OS | Window manager captures key | Change OS shortcut; use **toolbar** button |
 
 ## Limitations
 - Shortcuts require **editor** focus for text operations.
-- `Ctrl+H` dual-purpose: **Help** panel when UI focused, Find & Replace when **editor** focused.
 - macOS: Use `Cmd` instead of `Ctrl` for most shortcuts.
 
 ## Related Topics
