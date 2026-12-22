@@ -30,6 +30,9 @@ Command-line interface for `build.sh`, `wails` commands, Docker build arguments,
 ./build.sh -mode debug -run-tests
 ```
 
+### License Texts
+`./build.sh licenses` writes the third-party license texts to `frontend/static/third-party-licenses.txt`. Run it after a change in `go.mod` or the npm packages.
+
 ### Output
 - Artifacts written to `./dist/` (flat).
 - Naming: `mdman-<os>-<arch>` (`.exe` on Windows).

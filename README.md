@@ -158,7 +158,9 @@ Thanks to all contributors! See [GitHub contributors](https://github.com/FanSoft
 
 ## License
 
-MIT — same as SvelteMark. See [LICENSE](./LICENSE) and [third-party licenses](./LICENSES.md).
+mdman has the [MIT license](./LICENSE). It is a port of [SvelteMark](https://github.com/MasFana/sveltemark) by Fathan (MIT).
+
+The main components and their licenses are in [LICENSES.md](./LICENSES.md) and in the app: Help → Licenses. The license texts of everything inside the binary are in [third-party-licenses.txt](./frontend/static/third-party-licenses.txt).
 
 ## Relation to SvelteMark
 

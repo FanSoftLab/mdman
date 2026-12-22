@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte';
+  import { showError } from '../platform';
 
   interface Props { open?: boolean; onclose?: () => void; }
   let { open = false, onclose }: Props = $props();
@@ -8,29 +9,48 @@
   let section = $state<Section>('overview');
   let searchQuery = $state('');
 
+  // Main components inside the app; third-party-licenses.txt has all of them.
   const licenses = [
-    { name: 'Svelte', version: '5.x', description: 'Cybernetically enhanced web apps', license: 'MIT', url: 'https://github.com/sveltejs/svelte' },
-    { name: 'SvelteMark', version: 'upstream', description: 'Privacy-first local Markdown editor (UI source)', license: 'MIT', url: 'https://github.com/MasFana/sveltemark' },
-    { name: 'CodeMirror', version: '6.x', description: 'Extensible code editor for the browser', license: 'MIT', url: 'https://github.com/codemirror/dev' },
-    { name: 'Mermaid', version: '11.x', description: 'Diagramming and charting tool', license: 'MIT', url: 'https://github.com/mermaid-js/mermaid' },
-    { name: 'KaTeX', version: '0.16.x', description: 'Fast math typesetting for the web', license: 'MIT', url: 'https://github.com/KaTeX/KaTeX' },
-    { name: 'highlight.js', version: '11.x', description: 'Syntax highlighting for code blocks', license: 'BSD-3-Clause', url: 'https://github.com/highlightjs/highlight.js' },
-    { name: 'Font Awesome Free', version: '7.x', description: 'Icon set used across the UI', license: 'CC BY 4.0 / OFL / MIT', url: 'https://github.com/fortawesome/font-awesome' },
-    { name: 'github-markdown-css', version: '5.x', description: 'GitHub Markdown CSS styles', license: 'MIT', url: 'https://github.com/sindresorhus/github-markdown-css' },
-    { name: 'Dexie.js', version: '4.x', description: 'Minimalistic IndexedDB wrapper', license: 'Apache-2.0', url: 'https://github.com/dexie/Dexie.js' },
-    { name: 'JSZip', version: '3.x', description: 'Create and read ZIP archives', license: 'MIT / GPL-3.0', url: 'https://github.com/Stuk/jszip' },
-    { name: 'lucide-svelte', version: '0.5x', description: 'Lucide icons for Svelte', license: 'ISC', url: 'https://github.com/lucide-icons/lucide' },
-    { name: 'github-slugger', version: '2.x', description: 'Slug generation for headings', license: 'ISC', url: 'https://github.com/Flet/github-slugger' },
-    { name: 'unified', version: '11.x', description: 'Content transformation platform (Markdown pipeline)', license: 'MIT', url: 'https://github.com/unifiedjs/unified' },
-    { name: 'remark-gfm', version: '4.x', description: 'GitHub Flavored Markdown support', license: 'MIT', url: 'https://github.com/remarkjs/remark-gfm' },
-    { name: 'remark-math', version: '6.x', description: 'Math blocks support', license: 'MIT', url: 'https://github.com/remarkjs/remark-math' },
-    { name: 'rehype-highlight', version: '7.x', description: 'Syntax highlighting in HAST', license: 'MIT', url: 'https://github.com/rehypejs/rehype-highlight' },
-    { name: 'rehype-katex', version: '7.x', description: 'Render math via KaTeX', license: 'MIT', url: 'https://github.com/remarkjs/remark-math' },
-    { name: 'rehype-slug', version: '6.x', description: 'Add ids to headings', license: 'MIT', url: 'https://github.com/rehypejs/rehype-slug' },
+    { name: 'SvelteMark', version: 'upstream', description: 'Local Markdown editor that mdman is a port of', license: 'MIT', url: 'https://github.com/MasFana/sveltemark' },
     { name: 'Wails', version: '2.x', description: 'Desktop apps with Go and web technologies', license: 'MIT', url: 'https://github.com/wailsapp/wails' },
-    { name: 'Vite', version: '6.x', description: 'Frontend build tool', license: 'MIT', url: 'https://github.com/vitejs/vite' },
-    { name: 'TypeScript', version: '5.x', description: 'Typed JavaScript', license: 'Apache-2.0', url: 'https://github.com/microsoft/TypeScript' },
+    { name: 'Svelte', version: '5.x', description: 'UI framework', license: 'MIT', url: 'https://github.com/sveltejs/svelte' },
+    { name: 'CodeMirror', version: '6.x', description: 'Code editor for the browser', license: 'MIT', url: 'https://github.com/codemirror/dev' },
+    { name: 'Mermaid', version: '11.x', description: 'Diagrams from text', license: 'MIT', url: 'https://github.com/mermaid-js/mermaid' },
+    { name: 'KaTeX', version: '0.16.x', description: 'Math typesetting', license: 'MIT', url: 'https://github.com/KaTeX/KaTeX' },
+    { name: 'highlight.js', version: '11.x', description: 'Syntax highlighting for code blocks', license: 'BSD-3-Clause', url: 'https://github.com/highlightjs/highlight.js' },
+    { name: 'DOMPurify', version: '3.x', description: 'HTML sanitizer', license: 'MPL-2.0 OR Apache-2.0', url: 'https://github.com/cure53/DOMPurify' },
+    { name: 'Dexie.js', version: '4.x', description: 'IndexedDB wrapper', license: 'Apache-2.0', url: 'https://github.com/dexie/Dexie.js' },
+    { name: 'github-markdown-css', version: '5.x', description: 'GitHub Markdown styles', license: 'MIT', url: 'https://github.com/sindresorhus/github-markdown-css' },
+    { name: 'github-slugger', version: '2.x', description: 'Heading ids', license: 'ISC', url: 'https://github.com/Flet/github-slugger' },
+    { name: 'unified', version: '11.x', description: 'Markdown pipeline', license: 'MIT', url: 'https://github.com/unifiedjs/unified' },
+    { name: 'remark', version: '11.x', description: 'Markdown parser (remark-parse)', license: 'MIT', url: 'https://github.com/remarkjs/remark' },
+    { name: 'remark-rehype', version: '11.x', description: 'Markdown to HTML transformation', license: 'MIT', url: 'https://github.com/remarkjs/remark-rehype' },
+    { name: 'remark-gfm', version: '4.x', description: 'GitHub Flavored Markdown support', license: 'MIT', url: 'https://github.com/remarkjs/remark-gfm' },
+    { name: 'remark-math, rehype-katex', version: '6.x, 7.x', description: 'Math support', license: 'MIT', url: 'https://github.com/remarkjs/remark-math' },
+    { name: 'rehype', version: '10.x', description: 'HTML output (rehype-stringify)', license: 'MIT', url: 'https://github.com/rehypejs/rehype' },
+    { name: 'rehype-highlight', version: '7.x', description: 'Syntax highlighting in the pipeline', license: 'MIT', url: 'https://github.com/rehypejs/rehype-highlight' },
+    { name: 'unist-util-visit', version: '5.x', description: 'Syntax tree traversal', license: 'MIT', url: 'https://github.com/syntax-tree/unist-util-visit' },
+    { name: 'Octicons', version: '', description: 'Icons', license: 'MIT', url: 'https://github.com/primer/octicons' },
+    { name: 'Material Icons', version: '', description: 'Icons', license: 'Apache-2.0', url: 'https://github.com/google/material-design-icons' },
+    { name: 'Feather', version: '', description: 'Icons', license: 'MIT', url: 'https://github.com/feathericons/feather' },
+    { name: 'Font Awesome Free', version: '7.x', description: 'Icons', license: 'CC BY 4.0', url: 'https://github.com/FortAwesome/Font-Awesome' },
   ];
+
+  let licenseTexts = $state('');
+  let showTexts = $state(false);
+
+  async function toggleTexts() {
+    showTexts = !showTexts;
+    if (!showTexts || licenseTexts) return;
+    try {
+      const res = await fetch('./third-party-licenses.txt');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      licenseTexts = await res.text();
+    } catch (err) {
+      showTexts = false;
+      await showError(`${t('helpLicenseTexts')}: ${err}`);
+    }
+  }
 
   const sections: { id: Section; labelKey: string }[] = [
     { id: 'overview', labelKey: 'helpOverview' },
@@ -88,21 +108,27 @@
             </div>
             <p>{t('helpAboutP1')}</p>
             <p>{t('helpAboutP2')}</p>
+            <p>MIT, © 2026 nikolya, © 2025 Fathan (SvelteMark)</p>
             <p><a href="https://github.com/MasFana/sveltemark" target="_blank" rel="noreferrer">SvelteMark on GitHub</a></p>
           {:else}
             <h3>{t('helpLicenses')}</h3>
-            <ul class="lic">
-              {#each licenses.filter((l) => match(l.name + ' ' + l.description + ' ' + l.license)) as l}
-                <li>
-                  <div class="lic-main">
-                    <a href={l.url} target="_blank" rel="noreferrer">{l.name}</a>
-                    <span class="ver">{l.version}</span>
-                    <span class="lic-name">{l.license}</span>
-                  </div>
-                  <p class="desc">{l.description}</p>
-                </li>
-              {/each}
-            </ul>
+            <button class="close-btn" aria-expanded={showTexts} onclick={toggleTexts}>{t(showTexts ? 'helpLicenseList' : 'helpLicenseTexts')}</button>
+            {#if showTexts}
+              <pre class="lic-texts">{licenseTexts}</pre>
+            {:else}
+              <ul class="lic">
+                {#each licenses.filter((l) => match(l.name + ' ' + l.description + ' ' + l.license)) as l}
+                  <li>
+                    <div class="lic-main">
+                      <a href={l.url} target="_blank" rel="noreferrer">{l.name}</a>
+                      {#if l.version}<span class="ver">{l.version}</span>{/if}
+                      <span class="lic-name">{l.license}</span>
+                    </div>
+                    <p class="desc">{l.description}</p>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           {/if}
         </div>
       </div>
@@ -191,6 +217,7 @@
   }
   .about-title { font-size: 18px; font-weight: 700; }
   .about-meta { font-size: 12px; color: var(--fg-muted, #8b949e); margin-top: 2px; }
+  .lic-texts { margin: 14px 0 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .lic { list-style: none; margin: 0; padding: 0; }
   .lic li {
     padding: 12px 0;

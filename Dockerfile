@@ -32,6 +32,22 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY frontend/ ./
 RUN npm run build:wails
 
+# License texts of everything inside the binaries (run via ./build.sh licenses)
+FROM frontend-builder AS licenses
+WORKDIR /app
+COPY go.mod go.sum* ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+COPY *.go LICENSE ./
+COPY scripts/ ./scripts/
+COPY third_party/ ./third_party/
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    scripts/licenses.sh
+
+FROM scratch AS licensesout
+COPY --from=licenses /app/frontend/static/third-party-licenses.txt /
+
 # Wails CLI
 FROM system-base AS wails-cli
 RUN go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1

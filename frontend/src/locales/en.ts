@@ -55,6 +55,8 @@ const en: Record<string, string> = {
   aboutMeta: 'MIT · desktop SvelteMark',
   githubLink: 'SvelteMark on GitHub',
   helpLicenses: 'Licenses',
+  helpLicenseTexts: 'Full license texts',
+  helpLicenseList: 'Component list',
   helpBody: 'Keyboard shortcuts and tips',
   shortcutSave: 'Save file',
   shortcutOpen: 'Open file',

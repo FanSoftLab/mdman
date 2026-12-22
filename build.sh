@@ -21,11 +21,19 @@ NO_CACHE=false
 VERSION=""
 APPIMAGE=true
 
+if [[ "${1:-}" == licenses ]]; then
+  echo "Collecting third-party license texts..."
+  DOCKER_BUILDKIT=1 docker build --target licensesout --output "type=local,dest=$ROOT/frontend/static" .
+  exit 0
+fi
+
 usage() {
   cat <<'USAGE'
 mdman Docker/BuildKit Builder (desktop only)
 
 Usage: ./build.sh [options]
+       ./build.sh licenses   Collect the third-party license texts
+
   -mode MODE       release (default) or debug
   -os OS           linux, windows, darwin, or all (comma-separated)
   -arch ARCH       amd64, arm64, or all (comma-separated)

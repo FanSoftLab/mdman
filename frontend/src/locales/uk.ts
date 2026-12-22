@@ -55,6 +55,8 @@ const uk: Record<string, string> = {
   aboutMeta: 'MIT · desktop SvelteMark',
   githubLink: 'SvelteMark на GitHub',
   helpLicenses: 'Ліцензії',
+  helpLicenseTexts: 'Повні тексти ліцензій',
+  helpLicenseList: 'Перелік компонентів',
   helpBody: 'Гарячі клавіші та поради',
   shortcutSave: 'Зберегти файл',
   shortcutOpen: 'Відкрити файл',

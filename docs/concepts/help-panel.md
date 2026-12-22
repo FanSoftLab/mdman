@@ -13,7 +13,7 @@ A modal dialog with four tabs: **Overview**, **Shortcuts**, **About**, **License
   - **Overview**: App description, key features.
   - **Shortcuts**: Complete keyboard shortcut table.
   - **About**: Version, license, upstream link.
-  - **Licenses**: Third-party license list (searchable).
+  - **Licenses**: Third-party license list (searchable) and the full license texts.
 - **Close**: Click **Close**, press `Esc`, or click overlay.
 - **Localization**: All content uses `en.ts`/`uk.ts` strings.
 

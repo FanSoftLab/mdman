@@ -17,6 +17,7 @@ Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 - Ask before a tab or the window closes with unsaved changes, and before a save replaces a file changed by another program.
 - Links to other Markdown files open in a tab.
 - `mdman -version`.
+- Full license texts of all components in **Help** → **Licenses**. `./build.sh licenses` collects them.
 
 ### Fixed
 - Unsaved edits are kept when you switch tabs. Each tab has its own undo history.
