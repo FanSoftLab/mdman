@@ -1,18 +1,20 @@
 import { resolveMediaURL } from './platform';
 
 /**
- * Cross-render cache for resolved media data URLs.
- *
- * Keyed by "markdownFile|mediaSrc". Without this, every preview re-render
- * re-read every image from disk through the Go IPC bridge and re-encoded it
- * to base64 (2x the image bytes, per render, per image). With it, unchanged
- * images cost one Map lookup per render.
- *
- * Tradeoff: an image edited on disk mid-session keeps its stale data URL
- * until the app restarts. Bounded at MAX_ENTRIES (oldest evicted first).
+ * Cross-render cache for resolved media data URLs, so unchanged images do not
+ * cross the Go bridge on every render. Bounded by entries and by size.
+ * Cleared when the window regains focus, because images may have been edited in
+ * another app; the Go side still answers unchanged files from its own cache.
  */
 const cache = new Map<string, string>();
 const MAX_ENTRIES = 256;
+const MAX_CHARS = 64 * 1024 * 1024;
+let chars = 0;
+
+export function clearMediaCache(): void {
+	cache.clear();
+	chars = 0;
+}
 
 export async function resolveMediaCached(markdownFile: string, mediaPath: string): Promise<string> {
 	const key = markdownFile + '|' + mediaPath;
@@ -23,16 +25,15 @@ export async function resolveMediaCached(markdownFile: string, mediaPath: string
 		cache.set(key, hit);
 		return hit;
 	}
-	let url: string;
-	try {
-		url = (await resolveMediaURL(markdownFile, mediaPath)) || mediaPath;
-	} catch {
-		return mediaPath;
-	}
-	if (cache.size >= MAX_ENTRIES) {
-		const oldest = cache.keys().next().value;
-		if (oldest !== undefined) cache.delete(oldest);
-	}
+	const url = await resolveMediaURL(markdownFile, mediaPath);
+	// Failures are not cached: the image may appear later.
+	if (url === mediaPath || cache.has(key)) return url;
 	cache.set(key, url);
+	chars += url.length;
+	for (const [oldKey, oldUrl] of cache) {
+		if (cache.size <= 1 || (cache.size <= MAX_ENTRIES && chars <= MAX_CHARS)) break;
+		cache.delete(oldKey);
+		chars -= oldUrl.length;
+	}
 	return url;
 }

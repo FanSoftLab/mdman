@@ -193,5 +193,8 @@ const uk: Record<string, string> = {
   untitled: 'без назви.md',
 
   // TabBar - dynamic content doesn't need translation
+  confirmCloseTab: 'Закрити «{name}» і відкинути незбережені зміни?',
+  confirmOverwrite: 'Файл «{name}» змінено іншою програмою. Перезаписати його?',
+  saveFailed: 'Не вдалося зберегти файл',
 };
 export default uk;

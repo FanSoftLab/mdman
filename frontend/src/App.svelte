@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	const browser = typeof window !== 'undefined';
-	import { appState, Editor, Preview, Toolbar } from './lib';
-	import { extractTableOfContents } from './lib/markdown';
-	import { t, initLocale, setLocale, getLocale, onLocaleChange, type Locale } from './lib/i18n/index.svelte';
+	import { appState } from './lib/appState.svelte';
+	import type { TocEntry } from './lib/markdown';
+	import Editor from './lib/components/Editor.svelte';
+	import Preview from './lib/components/Preview.svelte';
+	import Toolbar from './lib/components/Toolbar.svelte';
+	import { t, initLocale, setLocale, getLocale, type Locale } from './lib/i18n/index.svelte';
 	import * as platform from './lib/platform';
 	import type { RecentFile } from './lib/platform';
 	import Sidebar from './lib/components/Sidebar.svelte';
@@ -28,13 +30,7 @@
 	// Table of Contents state (persisted)
 	let showTOC = $state(false);
 	let activeHeadingId = $state<string | null>(null);
-	interface TOCItem {
-		level: number;
-		text: string;
-		id: string;
-	}
-	let tocItems = $state<TOCItem[]>([]);
-	let tocTimeout: ReturnType<typeof setTimeout> | null = null;
+	let tocItems = $state.raw<TocEntry[]>([]);
 	let themeApp = $state<'dark' | 'light' | 'system'>('system');
 	let themePreview = $state<'dark' | 'light' | 'system'>('system');
 	let settingsOpen = $state(false);
@@ -45,7 +41,9 @@
 	let workspace = $state('');
 	let tabs = $state<Tab[]>([{ id: 'boot', title: 'untitled.md', path: '', dirty: false }]);
 	let activeTabId = $state('boot');
-	let localeTick = $state(0);
+	let recentMax = $state(20);
+	const dirtyTabs = $derived(tabs.some((t) => t.dirty));
+	const activeTab = $derived(tabs.find((t) => t.id === activeTabId));
 
 	// Load TOC state from platform settings
 	async function loadTOCState(): Promise<boolean | null> {
@@ -64,8 +62,7 @@
 	// Save TOC state to platform settings
 	async function saveTOCState() {
 		try {
-			const settings = await platform.getSettings();
-			await platform.saveSettings({ ...settings, showTOC });
+			await platform.saveSettings({ showTOC });
 		} catch {
 			// ignore
 		}
@@ -89,7 +86,7 @@
 		const previewPane = document.querySelector('.preview-pane');
 		if (!previewPane) return;
 
-		const headings = tocItems.map(item => document.getElementById(item.id)).filter(Boolean) as HTMLElement[];
+		const headings = tocItems.map(item => previewPane.querySelector(`#${CSS.escape(item.id)}`)).filter(Boolean) as HTMLElement[];
 		if (headings.length === 0) return;
 
 		let currentActive: string | null = null;
@@ -113,29 +110,6 @@
 		activeHeadingId = currentActive;
 	}
 
-	// Extract TOC from markdown content using AST-based extraction.
-	// Debounced: previously this parsed the FULL document synchronously on every
-	// buffer change (every keystroke) — now it runs once per editing pause.
-	$effect(() => {
-		const buf = appState.buffer;
-		if (tocTimeout) clearTimeout(tocTimeout);
-		tocTimeout = setTimeout(() => {
-			tocItems = buf
-				? extractTableOfContents(buf).map((item) => ({
-						level: item.level,
-						text: item.text,
-						id: item.id
-					}))
-				: [];
-		}, 250);
-		return () => {
-			if (tocTimeout) {
-				clearTimeout(tocTimeout);
-				tocTimeout = null;
-			}
-		};
-	});
-
 	// Auto-hide UI effect: hide sidebar/toolbar when enabled, show when disabled.
 	// Note: never touch showDesktopSidebar here — it is the user's persisted choice.
 	$effect(() => {
@@ -152,7 +126,7 @@
 
 	// Scroll to heading in preview
 	function scrollToHeading(id: string) {
-		const element = document.getElementById(id);
+		const element = document.querySelector(`.preview-container #${CSS.escape(id)}`);
 		if (element) {
 			// Find the scrollable preview container (the div with overflow)
 			const previewContainer = element.closest('.preview-container');
@@ -206,73 +180,150 @@
 		const parts = norm.split('/').filter(Boolean);
 		return parts[parts.length - 1] || path;
 	}
-	function openInTab(path: string, title: string, content: string) {
-		const existing = tabs.find((t) => t.path && t.path === path);
-		if (existing) {
-			activeTabId = existing.id;
-			appState.buffer = content;
-			void refreshTabStat(existing.id, path);
-			return;
-		}
-		const id = newTabId();
-		tabs = [...tabs, { id, title: title || t('untitled'), path, dirty: false }];
-		activeTabId = id;
-		appState.buffer = content;
-		void refreshTabStat(id, path);
+	/** Contents of the open tabs. The active one is live in appState.buffer. */
+	interface OpenDoc {
+		content: string;
+		/** Content as last read from or written to disk */
+		saved: string;
+		/** The editor works with \n only; the file's own style is restored on save */
+		eol: '\n' | '\r\n';
+		/** Reading failed: saving in place would destroy the file */
+		unreadable?: boolean;
+	}
+	const docs = new Map<string, OpenDoc>();
+	let switchSeq = 0;
+	let ready = false;
+
+	function toDoc(raw: string): OpenDoc {
+		const content = raw.replace(/\r\n?/g, '\n');
+		return { content, saved: content, eol: raw.includes('\r\n') ? '\r\n' : '\n' };
 	}
 
-	/** Update lastModNs/lastSize for a tab from disk (after open/save/reload). */
-	async function refreshTabStat(tabId: string, path: string) {
-		if (!path) return;
+	function patchTab(id: string, patch: Partial<Tab>) {
+		tabs = tabs.map((t) => (t.id === id ? { ...t, ...patch } : t));
+	}
+
+	/** Move the editor content into the active tab's document. */
+	function stashActive() {
+		editorRef?.flush();
+		const doc = docs.get(activeTabId);
+		if (doc) doc.content = appState.buffer;
+	}
+
+	function showDoc(id: string, doc: OpenDoc) {
+		docs.set(id, doc);
+		activeTabId = id;
+		appState.buffer = doc.content;
+	}
+
+	async function loadDoc(tab: Tab): Promise<OpenDoc> {
+		if (!tab.path) return toDoc('');
 		try {
-			const stats = await platform.statFiles([path]);
-			const st = stats[0];
-			if (!st?.exists) return;
-			tabs = tabs.map((t) =>
-				t.id === tabId ? { ...t, lastModNs: st.modNs, lastSize: st.size } : t
-			);
+			const [stat] = await platform.statFiles([tab.path]);
+			const doc = toDoc(await platform.readFile(tab.path));
+			patchTab(tab.id, { lastModNs: stat?.modNs, lastSize: stat?.size });
+			return doc;
+		} catch (err) {
+			void platform.showError(String(err));
+			return { ...toDoc(''), unreadable: true };
+		}
+	}
+
+	async function activateTab(id: string) {
+		const seq = ++switchSeq;
+		const tab = tabs.find((t) => t.id === id);
+		if (!tab) return;
+		let doc = docs.get(id);
+		if (!doc || (doc.unreadable && !tab.dirty)) doc = await loadDoc(tab);
+		// Another switch or a close may have happened during the read.
+		if (seq !== switchSeq || !tabs.some((t) => t.id === id)) return;
+		stashActive();
+		showDoc(id, doc);
+		await checkActiveFileExternalChange();
+		await persistUiSettings();
+	}
+
+	function addTab(path: string, title: string, doc: OpenDoc) {
+		switchSeq++;
+		stashActive();
+		const id = newTabId();
+		tabs = [...tabs, { id, title, path, dirty: false }];
+		showDoc(id, doc);
+		return id;
+	}
+
+	async function newTab() {
+		addTab('', 'untitled.md', toDoc(''));
+		await persistUiSettings();
+	}
+
+	async function openInTab(path: string, title: string, content: string) {
+		const existing = tabs.find((t) => t.path && t.path === path);
+		if (existing) {
+			await activateTab(existing.id);
+			return;
+		}
+		const id = addTab(path, title || t('untitled'), toDoc(content));
+		await refreshTabStat(id, path);
+	}
+
+	async function closeTab(id: string) {
+		if (id === activeTabId) stashActive();
+		const index = tabs.findIndex((t) => t.id === id);
+		const tab = tabs[index];
+		if (!tab) return;
+		if (tab.dirty && !(await platform.confirm(t('confirmCloseTab', { name: tab.title })))) return;
+		const rest = tabs.filter((t) => t.id !== id);
+		tabs = rest;
+		docs.delete(id);
+		editorRef?.forget(id);
+		if (id !== activeTabId) await persistUiSettings();
+		else if (rest.length) await activateTab(rest[Math.min(index, rest.length - 1)].id);
+		else await newTab();
+	}
+
+	/** Remember the file's mtime and size after we read or wrote it. */
+	async function refreshTabStat(tabId: string, path: string) {
+		try {
+			const [st] = await platform.statFiles([path]);
+			if (st?.exists) patchTab(tabId, { lastModNs: st.modNs, lastSize: st.size });
 		} catch {
 			/* ignore */
 		}
 	}
 
-	/**
-	 * If the active tab's file changed on disk and is not dirty, reload buffer.
-	 * Returns true when content was reloaded.
-	 */
-	async function checkActiveFileExternalChange(): Promise<boolean> {
-		const tab = tabs.find((t) => t.id === activeTabId);
-		if (!tab?.path || tab.dirty) return false;
+	/** Has the file changed on disk since this tab last read or wrote it? */
+	async function changedOnDisk(tab: Tab): Promise<boolean> {
+		if (!tab.path || tab.lastModNs === undefined) return false;
+		const [st] = await platform.statFiles([tab.path]);
+		return !!st?.exists && (st.modNs !== tab.lastModNs || st.size !== tab.lastSize);
+	}
+
+	/** Reload the active tab if its file changed on disk and it has no edits. */
+	async function checkActiveFileExternalChange(): Promise<void> {
+		const tab = activeTab;
+		if (!tab?.path || tab.dirty || document.hidden || saving) return;
 		try {
-			const stats = await platform.statFiles([tab.path]);
-			const st = stats[0];
-			if (!st?.exists) return false;
-			const known =
-				tab.lastModNs !== undefined &&
-				tab.lastSize !== undefined &&
-				st.modNs === tab.lastModNs &&
-				st.size === tab.lastSize;
-			if (known) return false;
-			const content = await platform.readFile(tab.path);
-			appState.buffer = content;
-			tabs = tabs.map((t) =>
-				t.id === tab.id
-					? { ...t, dirty: false, lastModNs: st.modNs, lastSize: st.size }
-					: t
-			);
-			return true;
-		} catch {
-			return false;
+			if (!(await changedOnDisk(tab))) return;
+			const [st] = await platform.statFiles([tab.path]);
+			const doc = toDoc(await platform.readFile(tab.path));
+			// The user may have typed, saved or switched tabs during the read.
+			editorRef?.flush();
+			if (activeTabId !== tab.id || activeTab?.dirty || activeTab?.lastModNs !== tab.lastModNs) return;
+			showDoc(tab.id, doc);
+			patchTab(tab.id, { lastModNs: st.modNs, lastSize: st.size });
+		} catch (err) {
+			console.warn('external change check failed', err);
 		}
 	}
+
 	async function persistUiSettings() {
-		const prev = await platform.getSettings();
+		// Before the session is restored this would overwrite it with defaults.
+		if (!ready) return;
 		await platform.saveSettings({
 			themeApp,
 			themePreview,
 			locale: getLocale(),
-			recentFileMax: prev.recentFileMax ?? 20,
-			workspace,
 			showTOC,
 			showDesktopSidebar,
 			viewOnlyMode: appState.viewOnlyMode,
@@ -285,30 +336,85 @@
 			},
 		});
 	}
-	async function saveCurrent() {
-		const tab = tabs.find((t) => t.id === activeTabId);
-		if (!tab) return;
-		if (!tab.path) {
-			await saveCurrentAs();
+
+	let saving = $state(false);
+
+	async function saveCurrent(as = false) {
+		if (saving) return;
+		saving = true;
+		try {
+			stashActive();
+			const tab = activeTab;
+			const doc = docs.get(activeTabId);
+			if (!tab || !doc) return;
+			const { content } = doc;
+			const raw = doc.eol === '\n' ? content : content.replaceAll('\n', doc.eol);
+			let path = tab.path;
+			if (as || !path || doc.unreadable) {
+				path = await platform.saveFileAs(raw, tab.title || t('untitled'));
+				if (!path) return;
+			} else {
+				if ((await changedOnDisk(tab)) && !(await platform.confirm(t('confirmOverwrite', { name: tab.title })))) return;
+				await platform.writeFile(path, raw);
+			}
+			doc.saved = content;
+			doc.unreadable = false;
+			// The file may already be open in another tab, which is now outdated.
+			// Keep that tab only if it holds edits of its own.
+			tabs = tabs.filter((t) => t.id === tab.id || t.path !== path || t.dirty);
+			// Typing may have continued while the file was being written.
+			const current = activeTabId === tab.id ? appState.buffer : doc.content;
+			patchTab(tab.id, { path, title: basename(path), dirty: current !== content });
+			await refreshTabStat(tab.id, path);
+			await loadRecentList();
+			await persistUiSettings();
+		} catch (err) {
+			await platform.showError(`${t('saveFailed')}: ${err}`);
+		} finally {
+			saving = false;
+		}
+	}
+
+	/** Keep links from navigating the app window away from the app. */
+	function handleLinkClick(event: MouseEvent) {
+		const link = (event.target as Element | null)?.closest?.('a, area');
+		const href = link?.getAttribute('href') ?? link?.getAttribute('xlink:href'); // the latter in SVG
+		if (!href) return;
+		event.preventDefault();
+		if (/^(https?|mailto|tel):/i.test(href)) {
+			platform.openExternal(href);
 			return;
 		}
-		await platform.writeFile(tab.path, appState.buffer);
-		tabs = tabs.map((t) => (t.id === tab.id ? { ...t, dirty: false } : t));
-		await refreshTabStat(tab.id, tab.path);
-		await persistUiSettings();
+		if (event.button !== 0) return;
+		let target = href;
+		try {
+			target = decodeURIComponent(href);
+		} catch {
+			/* not percent-encoded */
+		}
+		if (target.startsWith('#')) {
+			scrollToHeading(target.slice(1));
+			return;
+		}
+		const file = target.replace(/[?#].*$/, '');
+		if (/\.(md|markdown|mdown|txt)$/i.test(file)) {
+			const base = activeTab?.path ?? '';
+			if (base || /^([a-z]:)?[\\/]/i.test(file)) void openPaths([joinPath(base, file)]);
+		}
 	}
-	async function saveCurrentAs() {
-		const tab = tabs.find((t) => t.id === activeTabId);
-		const name = tab?.title || t('untitled');
-		const path = await platform.saveFileAs(appState.buffer, name);
-		if (!path) return;
-		tabs = tabs.map((t) =>
-			t.id === activeTabId ? { ...t, path, title: basename(path), dirty: false } : t
-		);
-		await refreshTabStat(activeTabId, path);
-		recentFiles = await platform.listRecent();
-		await persistUiSettings();
+
+	/** Resolve a link target against the file that contains it. */
+	function joinPath(baseFile: string, target: string): string {
+		if (/^([a-z]:)?[\\/]/i.test(target)) return target;
+		const parts = baseFile.replace(/\\/g, '/').split('/').slice(0, -1);
+		for (const part of target.replace(/\\/g, '/').split('/')) {
+			if (part === '..') {
+				if (parts.length > 1) parts.pop();
+			} else if (part && part !== '.') parts.push(part);
+		}
+		return parts.join('/');
 	}
+
 	async function loadRecentList() {
 		recentFiles = await platform.listRecent();
 	}
@@ -317,9 +423,9 @@
 			if (!pth || pth.startsWith('-')) continue;
 			try {
 				const content = await platform.readFile(pth);
-				openInTab(pth, basename(pth), content);
+				await openInTab(pth, basename(pth), content);
 			} catch (err) {
-				console.error('open path failed', pth, err);
+				await platform.showError(String(err));
 			}
 		}
 		await loadRecentList();
@@ -413,9 +519,7 @@ async function loadLayoutState(): Promise<{
 // Save layout state to platform settings
 async function saveLayoutState() {
 	try {
-		const settings = await platform.getSettings();
 		await platform.saveSettings({
-			...settings,
 			sidebarWidth,
 			editorWidthPercent,
 			showDesktopSidebar,
@@ -436,22 +540,68 @@ async function resetLayout() {
 	void persistUiSettings();
 }
 
-onMount(async () => {
+	let externalPoll: ReturnType<typeof setInterval> | null = null;
+	let unsubscribeOpenFiles: (() => void) | null = null;
+
+	onMount(() => {
+		void initDesktop();
+		window.addEventListener('keydown', onKey, true);
+		const systemTheme = window.matchMedia('(prefers-color-scheme: light)');
+		systemTheme.addEventListener('change', applyThemes);
+		return () => {
+			if (externalPoll) clearInterval(externalPoll);
+			unsubscribeOpenFiles?.();
+			window.removeEventListener('keydown', onKey, true);
+			systemTheme.removeEventListener('change', applyThemes);
+		};
+	});
+
+	// The backend asks before closing the window while there are unsaved edits.
+	$effect(() => {
+		void platform.setDirty(dirtyTabs);
+	});
+
+	function onKey(e: KeyboardEvent) {
+		if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+		// On a non-Latin layout e.key is the local letter; use the physical key.
+		const key = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code.replace(/^Key/, '').toLowerCase();
+		const run = (action: () => unknown) => {
+			e.preventDefault();
+			e.stopPropagation(); // the editor has its own Ctrl+F
+			void action();
+		};
+		if (key === 's') run(() => saveCurrent(e.shiftKey));
+		else if (e.shiftKey) return;
+		else if (key === 'o') run(openFile);
+		else if (key === 'f') run(() => (findOpen = true));
+		else if (key === 't') run(newTab);
+		else if (key === 'p') run(handlePrint);
+	}
+
+	async function openFile() {
+		try {
+			const r = await platform.openFileDialog();
+			if (!r) return;
+			await openInTab(r.path, r.name, r.content);
+			await loadRecentList();
+			await persistUiSettings();
+		} catch (err) {
+			await platform.showError(String(err));
+		}
+	}
+
+	async function initDesktop() {
 		const layoutFromLS = await loadLayoutState();
 		const tocFromLS = await loadTOCState();
 		await appState.initialize();
-		await appState.loadSettings?.(); // Load settings from IndexedDB
-
-		let externalPoll: ReturnType<typeof setInterval> | null = null;
-		let onKey: ((e: KeyboardEvent) => void) | null = null;
 
 		try {
 		await initLocale(); // Load locale from IndexedDB
-		onLocaleChange(() => { localeTick++; });
 		const settings = await platform.getSettings();
 		if (settings.themeApp === 'dark' || settings.themeApp === 'light' || settings.themeApp === 'system') themeApp = settings.themeApp as any;
 		if (settings.themePreview === 'dark' || settings.themePreview === 'light' || settings.themePreview === 'system') themePreview = settings.themePreview as any;
 		if (settings.locale === 'en' || settings.locale === 'uk') await setLocale(settings.locale as Locale);
+		if (typeof settings.recentFileMax === 'number') recentMax = settings.recentFileMax;
 		applyThemes();
 		workspace = (await platform.getWorkspace()) || '';
 		// UI layout state from platform settings
@@ -464,30 +614,20 @@ onMount(async () => {
 		const session = (settings.session as any) || (await platform.getSession());
 		if (session && Array.isArray(session.tabs) && session.tabs.length) {
 			tabs = session.tabs.map((tab: any) => ({ id: tab.id || newTabId(), title: tab.title || t('untitled'), path: tab.path || '', dirty: false }));
-			activeTabId = session.activeTabId || tabs[0]?.id || '';
-			const active = tabs.find((t) => t.id === activeTabId);
-			if (active?.path) {
-				try {
-					appState.buffer = await platform.readFile(active.path);
-					await refreshTabStat(active.id, active.path);
-				} catch {
-					appState.buffer = '';
-				}
-			} else {
-				appState.buffer = '';
-			}
+			const active = tabs.find((t) => t.id === session.activeTabId) ?? tabs[0];
+			showDoc(active.id, await loadDoc(active));
 		} else {
 			const id = newTabId();
 			tabs = [{ id, title: 'untitled.md', path: '', dirty: false }];
-			activeTabId = id;
-			appState.buffer = '';
+			showDoc(id, toDoc(''));
 		}
+		ready = true;
 		const pending = await platform.consumePendingFiles();
 		if (pending?.length) await openPaths(pending);
-		platform.onOpenFiles((paths) => { void openPaths(paths); });
+		unsubscribeOpenFiles = platform.onOpenFiles((paths) => { void openPaths(paths); });
 
 		// Poll active tab for external disk changes (only when not dirty).
-		// Inactive tabs are refreshed on switch via readFile in onselect.
+		// Inactive tabs are checked when they are activated.
 		const EXTERNAL_POLL_MS = 1500;
 		externalPoll = setInterval(() => {
 			void checkActiveFileExternalChange();
@@ -495,38 +635,14 @@ onMount(async () => {
 
 		// Window geometry is persisted only on app close (Go BeforeClose/Shutdown).
 
-		window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyThemes);
-
-		onKey = async (e: KeyboardEvent) => {
-			const mod = e.ctrlKey || e.metaKey;
-			if (!mod) return;
-			if (e.key === 's' && !e.shiftKey) { e.preventDefault(); await saveCurrent(); }
-			if (e.key === 'S' && e.shiftKey) { e.preventDefault(); await saveCurrentAs(); }
-			if (e.key === 'o') {
-				e.preventDefault();
-				const r = await platform.openFileDialog();
-				if (r) openInTab(r.path, r.name, r.content);
-			}
-			if (e.key === 'f') { e.preventDefault(); findOpen = true; }
-			if (e.key === 't') {
-				e.preventDefault();
-				const id = newTabId();
-				tabs = [...tabs, { id, title: 'untitled.md', path: '', dirty: false }];
-				activeTabId = id;
-				appState.buffer = '';
-				await persistUiSettings();
-			}
-		};
-		window.addEventListener('keydown', onKey);
-
 		} catch (err) {
 			console.error('desktop init failed', err);
-			if (!tabs.length) {
+			if (!docs.has(activeTabId)) {
 				const id = newTabId();
 				tabs = [{ id, title: 'untitled.md', path: '', dirty: false }];
-				activeTabId = id;
-				appState.buffer = '';
+				showDoc(id, toDoc(''));
 			}
+			ready = true;
 		}
 
 		// Initial section measurement after a short delay to ensure DOM is ready
@@ -534,11 +650,7 @@ onMount(async () => {
 			syncSectionDimensions();
 		}, 500);
 
-		return () => {
-			if (externalPoll) clearInterval(externalPoll);
-			if (onKey) window.removeEventListener('keydown', onKey);
-		};
-	});
+	}
 
 	// Re-measure sections when word wrap changes (line heights change with wrapping)
 	$effect(() => {
@@ -582,20 +694,16 @@ onMount(async () => {
 	let measureSectionsTimeout: ReturnType<typeof setTimeout> | null = null;
 	let isResizingLayout = $derived(isResizingSidebar || isResizingEditor || isResizingTOC);
 
-	let cachedScrollMapping = $state<ScrollMappingData | null>(null);
+	let cachedScrollMapping: ScrollMappingData | null = null;
 
 	function refreshScrollMapping() {
 		cachedScrollMapping = buildScrollMapping();
 	}
 
 	function handleEditorChange(content: string) {
-		// set dirty once (was: new tabs array on every keystroke)
-		const tab = tabs.find((t) => t.id === activeTabId);
-		if (tab && !tab.dirty) {
-			tabs = tabs.map((t) => (t.id === activeTabId ? { ...t, dirty: true } : t));
-		}
-
-		appState.updateBuffer(content);
+		appState.buffer = content;
+		const dirty = content !== docs.get(activeTabId)?.saved;
+		if (activeTab && !!activeTab.dirty !== dirty) patchTab(activeTabId, { dirty });
 
 		// Schedule section measurement after content changes
 		if (measureSectionsTimeout) {
@@ -853,154 +961,32 @@ onMount(async () => {
 		showToolbar = atTopEdge || isInDropdown;
 	}
 
-	// Print function
+	// Print the preview from a hidden container in this document (see app.css), so
+	// that only bundled styles and fonts are used and nothing is downloaded.
 	async function handlePrint() {
-		// Get content with light-themed mermaid diagrams for printing
-		const content = await previewRef?.getHTMLForPrint?.() || previewRef?.getHTML?.() || '';
-		const printWindow = window.open('', '_blank');
-		if (!printWindow) return;
-
-		printWindow.document.write(`
-			<!DOCTYPE html>
-			<html>
-			<head>
-				<title>${appState.activeFile?.title || 'Document'}</title>
-				<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.5.0/github-markdown.min.css">
-				<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
-				<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
-				<style>
-					body {
-						padding: 40px;
-						max-width: 900px;
-						margin: 0 auto;
-						background: white;
-						color: #24292f;
-					}
-					.markdown-body {
-						font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-						background: white;
-						color: #24292f;
-						padding-top: 0 !important;
-					}
-					pre, code {
-						background: #f6f8fa !important;
-					}
-					/* Hide copy button in print */
-					.copy-code-btn {
-						display: none !important;
-					}
-					/* Code block wrapper - remove extra styling for print */
-					.code-block-wrapper {
-						position: static;
-						margin: 16px 0;
-					}
-					/* Fix pre tag wrapping Mermaid - neutralize whitespace preservation */
-					.code-block-wrapper pre:has(.mermaid),
-					pre:has(.mermaid) {
-						white-space: normal !important;
-						background: transparent !important;
-						border: none !important;
-						padding: 0 !important;
-						margin: 0 !important;
-						overflow: visible !important;
-					}
-					/* Mermaid diagram styling for print */
-					.mermaid {
-						text-align: center;
-						margin: 1em 0 !important;
-						padding: 0 !important;
-						background: transparent;
-						page-break-inside: auto;
-						overflow: visible !important;
-						height: auto !important;
-						width: 100% !important;
-					}
-					.mermaid svg {
-						max-width: 100% !important;
-						width: 100% !important;
-						height: auto !important;
-						max-height: 100% !important;
-						display: block;
-						margin: 0 auto;
-						overflow: visible !important;
-					}
-					/* KaTeX display math styling */
-					.katex-display {
-						display: block;
-						margin: 1em 0;
-						text-align: center;
-						overflow-x: auto;
-						overflow-y: hidden;
-					}
-					.katex-display > .katex {
-						display: inline-block;
-						text-align: initial;
-					}
-					/* Ensure KaTeX inline math doesn't break */
-					.katex {
-						font-size: 1.1em;
-					}
-					@media print {
-						body { padding: 20px; }
-						.katex-display {
-							page-break-inside: avoid;
-						}
-						/* Reset the pre tag to remove whitespace/padding issues */
-						.code-block-wrapper pre {
-							white-space: normal !important;
-							background: transparent !important;
-							border: none !important;
-						}
-						.mermaid {
-							page-break-inside: avoid;
-							margin: 1em 0 !important;
-							padding: 0 !important;
-							height: auto !important;
-						}
-						.mermaid svg {
-							max-width: 100% !important;
-							width: 100% !important;
-							height: auto !important;
-						}
-					}
-				</style>
-			</head>
-			<body class="markdown-body">
-				${content}
-			</body>
-			</html>
-		`);
-
-		printWindow.document.close();
-
-		// Wait for stylesheets and fonts to load before printing
-		setTimeout(() => {
-			printWindow.print();
-		}, 500);
+		const content = await previewRef?.getHTMLForPrint?.();
+		if (!content) return;
+		let root = document.getElementById('print-root');
+		if (!root) {
+			root = document.createElement('div');
+			root.id = 'print-root';
+			root.className = 'markdown-body';
+			document.body.append(root);
+		}
+		root.innerHTML = content;
+		await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
+		window.print();
 	}
 
-	// Keyboard shortcuts
+	// Formatting shortcuts when the focus is outside the editor. Inside it,
+	// CodeMirror has already handled the key.
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.ctrlKey || event.metaKey) {
-			switch (event.key.toLowerCase()) {
-				case 's':
-					event.preventDefault();
-					appState.saveNow();
-					break;
-				case 'b':
-					event.preventDefault();
-					editorRef?.toggleBold();
-					break;
-				case 'i':
-					event.preventDefault();
-					editorRef?.toggleItalic();
-					break;
-				case 'p':
-					event.preventDefault();
-					handlePrint();
-					break;
-			}
-		}
+		if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+		const key = event.key.toLowerCase();
+		if (key !== 'b' && key !== 'i') return;
+		event.preventDefault();
+		if (key === 'b') editorRef?.toggleBold();
+		else editorRef?.toggleItalic();
 	}
 
 	// Sidebar resize handlers
@@ -1077,41 +1063,14 @@ onMount(async () => {
 		}
 	}
 
-	// Import backup from empty state
-	let emptyStateFileInput = $state<HTMLInputElement | null>(null);
-
-	function handleEmptyStateImportClick() {
-		emptyStateFileInput?.click();
-	}
-
-	async function handleEmptyStateImportFile(event: Event) {
-		const target = event.target as HTMLInputElement;
-		const file = target.files?.[0];
-		if (!file) return;
-
-		const reader = new FileReader();
-		reader.onload = async (e) => {
-			try {
-				const content = e.target?.result as string;
-				await appState.importBackup(content);
-				alert('Backup imported successfully!');
-			} catch (err) {
-				alert('Failed to import backup: ' + (err as Error).message);
-			}
-		};
-		reader.readAsText(file);
-		target.value = '';
-	}
-
-	async function handleEmptyStateNewFile() {
-		await appState.newFile(null, 'Untitled');
-	}
 </script>
 
 <svelte:window
 	onkeydown={handleKeydown}
 	onmousemove={(e) => { handleMouseMove(e); handleResizeMove(e); }}
 	onmouseup={handleResizeEnd}
+	onclick={handleLinkClick}
+	onauxclick={handleLinkClick}
 	onbeforeunload={() => { void persistUiSettings(); }}
 />
 
@@ -1139,9 +1098,10 @@ onMount(async () => {
 					workspace={workspace}
 					onworkspace={(path) => { workspace = path; void persistUiSettings(); }}
 					onopenfile={(path, content) => {
-						openInTab(path, basename(path), content);
-						void persistUiSettings();
-						void loadRecentList();
+						void openInTab(path, basename(path), content).then(() => {
+							void persistUiSettings();
+							void loadRecentList();
+						});
 					}}
 				/>
 			{#if !isMobile && (appState.autoHideUI ? showSidebar : showDesktopSidebar)}
@@ -1205,7 +1165,7 @@ onMount(async () => {
 					<button class="toc-btn" title={t('save')} onclick={() => saveCurrent()}>
 						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" fill="currentColor" width="14" height="14"><path d="M64 80c-8.8 0-16 7.2-16 16l0 320c0 8.8 7.2 16 16 16l320 0c8.8 0 16-7.2 16-16l0-242.7c0-4.2-1.7-8.3-4.7-11.3L320 86.6 320 176c0 17.7-14.3 32-32 32l-160 0c-17.7 0-32-14.3-32-32l0-96-32 0zm80 0l0 80 128 0 0-80-128 0zM0 96C0 60.7 28.7 32 64 32l242.7 0c17 0 33.3 6.7 45.3 18.7L429.3 128c12 12 18.7 28.3 18.7 45.3L448 416c0 35.3-28.7 64-64 64L64 480c-35.3 0-64-28.7-64-64L0 96zM160 320a64 64 0 1 1 128 0 64 64 0 1 1 -128 0z"/></svg>
 					</button>
-					<button class="toc-btn" title={t('saveAs')} onclick={() => saveCurrentAs()}>
+					<button class="toc-btn" title={t('saveAs')} onclick={() => saveCurrent(true)}>
 						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor" width="14" height="14"><path d="M64 48l224 0c8.8 0 16 7.2 16 16l0 48 48 0 0-48c0-35.3-28.7-64-64-64L64 0C28.7 0 0 28.7 0 64L0 384c0 35.3 28.7 64 64 64l112 0 0-48-112 0c-8.8 0-16-7.2-16-16L48 64c0-8.8 7.2-16 16-16zm176 72c0-13.3-10.7-24-24-24L104 96c-13.3 0-24 10.7-24 24s10.7 24 24 24l105.6 0c8.8-8.6 19-15.8 30.2-21.1 .1-.9 .2-1.9 .2-2.9zM448 464l-160 0c-8.8 0-16-7.2-16-16l0-224c0-8.8 7.2-16 16-16l101.5 0c4.2 0 8.3 1.7 11.3 4.7l58.5 58.5c3 3 4.7 7.1 4.7 11.3L464 448c0 8.8-7.2 16-16 16zM224 224l0 224c0 35.3 28.7 64 64 64l160 0c35.3 0 64-28.7 64-64l0-165.5c0-17-6.7-33.3-18.7-45.3l-58.5-58.5c-12-12-28.3-18.7-45.3-18.7L288 160c-35.3 0-64 28.7-64 64z"/></svg>
 					</button>
 					<button
@@ -1229,13 +1189,13 @@ onMount(async () => {
 					{:else}
 						<span class="view-mode-badge edit-mode">{t('editMode')}</span>
 					{/if}
-					<span class="file-name">{(tabs.find((t) => t.id === activeTabId)?.title || appState.activeFile?.title || t('untitled'))}</span>
-					{#if appState.dirty}
+					<span class="file-name">{activeTab?.title || t('untitled')}</span>
+					{#if activeTab?.dirty}
 						<span class="unsaved-dot" title={t('unsavedChanges')}>●</span>
 					{/if}
-					{#if appState.isSaving}
+					{#if saving}
 						<span class="saving">{t('saving')}</span>
-					{:else if !appState.viewOnlyMode}
+					{:else if !appState.viewOnlyMode && !activeTab?.dirty}
 						<span class="saved">✓</span>
 					{/if}
 					</div>
@@ -1244,74 +1204,19 @@ onMount(async () => {
 			<TabBar
 				tabs={tabs}
 				activeId={activeTabId}
-				onselect={async (id) => {
-					activeTabId = id;
-					const tab = tabs.find((t) => t.id === id);
-					if (tab?.path) {
-						try {
-							appState.buffer = await platform.readFile(tab.path);
-							await refreshTabStat(id, tab.path);
-						} catch {
-							appState.buffer = '';
-						}
-					} else appState.buffer = '';
-					await persistUiSettings();
-				}}
-				onclose={async (id) => {
-					const next = tabs.filter((t) => t.id !== id);
-					if (!next.length) {
-						const nid = newTabId();
-						tabs = [{ id: nid, title: 'untitled.md', path: '', dirty: false }];
-						activeTabId = nid;
-						appState.buffer = '';
-					} else {
-						tabs = next;
-						if (activeTabId === id) {
-							activeTabId = next[0].id;
-							const tab = next[0];
-							if (tab.path) {
-								try {
-									appState.buffer = await platform.readFile(tab.path);
-									await refreshTabStat(tab.id, tab.path);
-								} catch {
-									appState.buffer = '';
-								}
-							} else appState.buffer = '';
-						}
-					}
-					await persistUiSettings();
-				}}
-				onnew={async () => {
-					const id = newTabId();
-					tabs = [...tabs, { id, title: 'untitled.md', path: '', dirty: false }];
-					activeTabId = id;
-					appState.buffer = '';
-					await persistUiSettings();
-				}}
+				onselect={activateTab}
+				onclose={closeTab}
+				onnew={newTab}
 			/>
 			<FindReplace
 				open={findOpen}
 				onclose={() => (findOpen = false)}
 				onfind={(q, opts) => {
-					if (typeof (window as any).find === 'function') {
-						(window as any).find(q, opts.caseSensitive, opts.backwards, true, false, true, false);
-					}
+					if (editorRef) editorRef.find(q, opts.caseSensitive, opts.backwards);
+					// Without an editor (view-only mode) search the preview text.
+					else (window as any).find?.(q, opts.caseSensitive, opts.backwards, true, false, true, false);
 				}}
-				onreplace={(q, rep, opts) => {
-					const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-					if (opts.all) {
-						const flags = opts.caseSensitive ? 'g' : 'gi';
-						appState.buffer = appState.buffer.replace(new RegExp(esc, flags), rep);
-					} else {
-						const idx = opts.caseSensitive
-							? appState.buffer.indexOf(q)
-							: appState.buffer.toLowerCase().indexOf(q.toLowerCase());
-						if (idx >= 0) {
-							appState.buffer = appState.buffer.slice(0, idx) + rep + appState.buffer.slice(idx + q.length);
-						}
-					}
-					tabs = tabs.map((t) => (t.id === activeTabId ? { ...t, dirty: true } : t));
-				}}
+				onreplace={(q, rep, opts) => editorRef?.replace(q, rep, opts.caseSensitive, !!opts.all)}
 			/>
 			<div class="editor-preview-wrapper">
 				<div class="editor-preview-container">
@@ -1321,6 +1226,7 @@ onMount(async () => {
 								<Editor
 									bind:this={editorRef}
 									value={appState.buffer}
+									docId={activeTabId}
 									onchange={handleEditorChange}
 									onscroll={handleEditorScroll}
 								/>
@@ -1334,7 +1240,8 @@ onMount(async () => {
 							></div>
 							<div class="preview-pane" onpointerover={handlePreviewPointerOver}>
 								<Preview
-									baseFilePath={tabs.find((t) => t.id === activeTabId)?.path || ''}
+									baseFilePath={activeTab?.path || ''}
+									ontoc={(toc) => (tocItems = toc)}
 									bind:this={previewRef}
 									content={appState.buffer}
 									onscroll={(e) => { handlePreviewScroll(e); scheduleActiveHeading(); }}
@@ -1346,7 +1253,8 @@ onMount(async () => {
 							{#if appState.viewOnlyMode}
 								<div class="preview-pane full-width" onpointerover={handlePreviewPointerOver}>
 									<Preview
-										baseFilePath={tabs.find((t) => t.id === activeTabId)?.path || ''}
+										baseFilePath={activeTab?.path || ''}
+										ontoc={(toc) => (tocItems = toc)}
 										bind:this={previewRef}
 										content={appState.buffer}
 										onscroll={(e) => { handlePreviewScroll(e); scheduleActiveHeading(); }}
@@ -1358,6 +1266,7 @@ onMount(async () => {
 									<Editor
 										bind:this={editorRef}
 										value={appState.buffer}
+										docId={activeTabId}
 										onchange={handleEditorChange}
 										onscroll={handleEditorScroll}
 										ondimensionschange={syncSectionDimensions}
@@ -1368,7 +1277,8 @@ onMount(async () => {
 							<!-- Desktop: Always show preview (viewOnlyMode && !isMobile) -->
 							<div class="preview-pane" class:full-width={appState.viewOnlyMode} onpointerover={handlePreviewPointerOver}>
 								<Preview
-									baseFilePath={tabs.find((t) => t.id === activeTabId)?.path || ''}
+									baseFilePath={activeTab?.path || ''}
+									ontoc={(toc) => (tocItems = toc)}
 									bind:this={previewRef}
 									content={appState.buffer}
 									onscroll={(e) => { handlePreviewScroll(e); scheduleActiveHeading(); }}
@@ -1418,6 +1328,7 @@ onMount(async () => {
 						open={settingsOpen}
 						bind:themeApp
 						bind:themePreview
+						bind:recentMax
 						onclose={() => (settingsOpen = false)}
 						onapply={async (v) => {
 							themeApp = v.themeApp;
@@ -1443,11 +1354,11 @@ onMount(async () => {
 						onopen={async (path) => {
 							try {
 								const content = await platform.readFile(path);
-								openInTab(path, basename(path), content);
+								await openInTab(path, basename(path), content);
 								recentOpen = false;
 								await loadRecentList();
 								await persistUiSettings();
-							} catch (e) { console.error(e); }
+							} catch (e) { await platform.showError(String(e)); }
 						}}
 					/>
 				{/if}

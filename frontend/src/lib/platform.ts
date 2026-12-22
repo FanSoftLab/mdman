@@ -173,3 +173,29 @@ export async function resolveMediaURL(markdownFile: string, mediaPath: string): 
     return mediaPath;
   }
 }
+
+/** Tell the backend whether closing the window would lose edits. */
+export async function setDirty(dirty: boolean): Promise<void> {
+  const a = api();
+  if (a?.SetDirty) await a.SetDirty(dirty);
+}
+
+/** Native yes/no question. */
+export async function confirm(message: string): Promise<boolean> {
+  const a = api();
+  if (!a?.Confirm) return window.confirm(message);
+  return (await a.Confirm(message)) as boolean;
+}
+
+/** Native error message. */
+export async function showError(message: string): Promise<void> {
+  console.error(message);
+  const a = api();
+  if (a?.ShowError) await a.ShowError(message);
+}
+
+/** Open a link in the system browser; the app window must never navigate. */
+export function openExternal(url: string): void {
+  const rt = (window as unknown as { runtime?: { BrowserOpenURL?: (u: string) => void } }).runtime;
+  rt?.BrowserOpenURL?.(url);
+}

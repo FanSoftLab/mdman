@@ -39,3 +39,36 @@ html, body {
   background: var(--bg);
   color: var(--fg);
 }
+
+/* Printing: only the copy made by handlePrint is shown, always in light colors. */
+#print-root {
+  display: none;
+}
+@media print {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #1f2328 !important;
+    color-scheme: light !important;
+  }
+  #app {
+    display: none !important;
+  }
+  #print-root {
+    display: block;
+    background: #fff;
+  }
+  #print-root .copy-code-btn {
+    display: none;
+  }
+  #print-root pre:has(.mermaid) {
+    background: none;
+    padding: 0;
+  }
+  #print-root .mermaid,
+  #print-root .katex-display {
+    text-align: center;
+    page-break-inside: avoid;
+  }
+}

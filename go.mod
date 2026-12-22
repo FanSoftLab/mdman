@@ -2,6 +2,8 @@ module github.com/FanSoftLab/mdman
 
 go 1.27
 
+toolchain go1.27.5
+
 require github.com/wailsapp/wails/v2 v2.17.1
 
 require (

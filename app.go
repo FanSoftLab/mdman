@@ -23,20 +23,111 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // maxMediaBytes caps files that get read and base64-encoded for the webview.
 const maxMediaBytes = 32 << 20 // 32 MiB
+
+// maxTextBytes caps documents opened in the editor.
+const maxTextBytes = 64 << 20 // 64 MiB
+
+// mediaTypes lists the image formats ResolveMediaURL may serve. Any other
+// file type is refused, so a document cannot pull arbitrary files into the page.
+var mediaTypes = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".svg":  "image/svg+xml",
+	".bmp":  "image/bmp",
+	".ico":  "image/x-icon",
+}
+
+// writeFileAtomic replaces path in one step, so a crash or a full disk cannot
+// leave a truncated file. Symlinks are followed and the mode of an existing
+// file is kept; perm applies to new files only.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	exists := false
+	if fi, err := os.Stat(path); err == nil {
+		if !fi.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", path)
+		}
+		// Rename would bypass a read-only flag on the target.
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_ = f.Close()
+		perm = fi.Mode().Perm()
+		exists = true
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".mdman-*.tmp")
+	if err != nil {
+		if exists && errors.Is(err, fs.ErrPermission) {
+			// Writable file in a read-only directory: only a direct write works.
+			return os.WriteFile(path, data, perm)
+		}
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }() // no-op after a successful rename
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Chmod(perm)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// readTextFile loads a UTF-8 document. Other encodings are refused: they would
+// be mangled on the way to the webview and the next save would destroy them.
+func readTextFile(path string) (string, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", path)
+	}
+	if fi.Size() > maxTextBytes {
+		return "", fmt.Errorf("%s is %d bytes, over the %d byte limit", path, fi.Size(), maxTextBytes)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("%s is not a UTF-8 text file", path)
+	}
+	return string(data), nil
+}
 
 // mediaCache caches resolved data URLs for media files (LRU, mtime-validated).
 // Without it, every preview re-render re-read every image from disk and
@@ -87,7 +178,7 @@ func (c *mediaCache) get(path string, fi os.FileInfo) (string, bool) {
 		// file changed on disk — drop stale entry
 		c.order.Remove(el)
 		delete(c.entries, path)
-		c.totalBytes -= entry.size
+		c.totalBytes -= int64(len(entry.dataURL))
 		return "", false
 	}
 	c.order.MoveToFront(el)
@@ -102,14 +193,14 @@ func (c *mediaCache) put(path, dataURL string, size int64, modNs int64) {
 	defer c.mu.Unlock()
 	if el, ok := c.entries[path]; ok {
 		if old, ok := el.Value.(*mediaCacheEntry); ok {
-			c.totalBytes -= old.size
+			c.totalBytes -= int64(len(old.dataURL))
 		}
 		c.order.Remove(el)
 		delete(c.entries, path)
 	}
 	entry := &mediaCacheEntry{path: path, dataURL: dataURL, size: size, modNs: modNs}
 	c.entries[path] = c.order.PushFront(entry)
-	c.totalBytes += size
+	c.totalBytes += int64(len(dataURL))
 	// Evict even if this single entry alone exceeds maxBytes — only the very
 	// first (empty-cache) insert is exempt, so the cache can never grow unbounded.
 	for c.order.Len() > 1 && (c.order.Len() > c.maxEntries || c.totalBytes > c.maxBytes) {
@@ -123,7 +214,7 @@ func (c *mediaCache) put(path, dataURL string, size int64, modNs int64) {
 			continue
 		}
 		delete(c.entries, evicted.path)
-		c.totalBytes -= evicted.size
+		c.totalBytes -= int64(len(evicted.dataURL))
 	}
 }
 
@@ -171,6 +262,8 @@ type App struct {
 	pendingMu    sync.Mutex
 	pendingFiles []string
 	media        *mediaCache
+	persistMu    sync.Mutex  // serializes settings.json writes
+	dirty        atomic.Bool // frontend holds unsaved edits
 }
 
 // clampRecentFileMax converts a settings float64 to a sane recent-file limit,
@@ -215,7 +308,7 @@ func NewApp() *App {
 		configDir = "."
 	}
 	configDir = filepath.Join(configDir, "mdman")
-	_ = os.MkdirAll(configDir, 0755)
+	_ = os.MkdirAll(configDir, 0700)
 
 	a := &App{
 		configDir:     configDir,
@@ -276,17 +369,75 @@ func (a *App) DomReady(ctx context.Context) {
 	// Restore is scheduled from main after delays.
 }
 
+// Shutdown runs after the native window is destroyed, so it must not query
+// window geometry; BeforeClose has already saved it.
 func (a *App) Shutdown(ctx context.Context) {
-	a.persistWindowState()
 	a.saveSettings()
 	a.saveRecentFiles()
 }
 
+// BeforeClose persists state and, if there are unsaved edits, asks the user to
+// confirm. Returning true keeps the window open.
 func (a *App) BeforeClose(ctx context.Context) (prevent bool) {
 	a.persistWindowState()
 	a.saveSettings()
 	a.saveRecentFiles()
-	return false
+	return a.dirty.Load() && !a.confirmDiscard(ctx)
+}
+
+// SetDirty tells the backend whether any tab has unsaved edits, so that
+// BeforeClose can ask before the window closes.
+func (a *App) SetDirty(dirty bool) {
+	a.dirty.Store(dirty)
+}
+
+func (a *App) confirmDiscard(ctx context.Context) bool {
+	msg := "Some tabs have unsaved changes. Close and discard them?"
+	if a.GetSettings()["locale"] == "uk" {
+		msg = "Деякі вкладки мають незбережені зміни. Закрити й відкинути їх?"
+	}
+	ok, err := askYesNo(ctx, msg)
+	if err != nil {
+		log.Printf("close confirmation: %v", err)
+		return true // never trap the user in a window that cannot close
+	}
+	return ok
+}
+
+func askYesNo(ctx context.Context, message string) (bool, error) {
+	answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+		Type:          runtime.QuestionDialog,
+		Title:         "mdman",
+		Message:       message,
+		Buttons:       []string{"Yes", "No"},
+		DefaultButton: "No",
+		CancelButton:  "No",
+	})
+	return answer == "Yes", err
+}
+
+// Confirm shows a native yes/no question and reports whether the user agreed.
+func (a *App) Confirm(message string) (bool, error) {
+	ctx := a.currentContext()
+	if ctx == nil {
+		return false, os.ErrInvalid
+	}
+	return askYesNo(ctx, message)
+}
+
+// ShowError shows a native error message.
+func (a *App) ShowError(message string) {
+	ctx := a.currentContext()
+	if ctx == nil {
+		return
+	}
+	if _, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+		Type:    runtime.ErrorDialog,
+		Title:   "mdman",
+		Message: message,
+	}); err != nil {
+		log.Printf("error dialog: %v", err)
+	}
 }
 
 func (a *App) settingsPath() string { return filepath.Join(a.configDir, "settings.json") }
@@ -304,17 +455,22 @@ func (a *App) loadSettings() {
 	if err := json.Unmarshal(data, &a.settings); err != nil {
 		log.Printf("parse settings %s: %v (starting with defaults)", a.settingsPath(), err)
 	}
+	if a.settings == nil { // the file contained a literal null
+		a.settings = map[string]interface{}{}
+	}
 }
 
 func (a *App) saveSettings() {
+	a.persistMu.Lock()
+	defer a.persistMu.Unlock()
 	a.settingsMu.RLock()
-	defer a.settingsMu.RUnlock()
 	data, err := json.MarshalIndent(a.settings, "", "  ")
+	a.settingsMu.RUnlock()
 	if err != nil {
 		log.Printf("marshal settings: %v", err)
 		return
 	}
-	if err := os.WriteFile(a.settingsPath(), data, 0644); err != nil {
+	if err := writeFileAtomic(a.settingsPath(), data, 0600); err != nil {
 		log.Printf("write settings: %v", err)
 	}
 }
@@ -360,7 +516,7 @@ func (a *App) GetSettings() map[string]interface{} {
 //
 // Recognized keys with special handling:
 //   - recentFileMax: clamped to range [1, 1000], NaN rejected
-//   - workspace: validated as absolute directory path on SetWorkspace
+//   - workspace: ignored here; only SetWorkspace changes it, after validation
 //
 // The settings are deep-copied to prevent external mutation of internal state.
 // On failure to write, an error is logged but not returned (fire-and-forget
@@ -371,17 +527,19 @@ func (a *App) SaveSettings(settings map[string]interface{}) {
 		a.settings = map[string]interface{}{}
 	}
 	for k, v := range settings {
+		if k == "workspace" {
+			continue
+		}
 		a.settings[k] = copySettingsValue(v)
 	}
+	a.settingsMu.Unlock()
 	if v, ok := settings["recentFileMax"].(float64); ok {
 		if clamped := clampRecentFileMax(v); clamped > 0 {
+			a.recentFilesMu.Lock()
 			a.recentFileMax = clamped
+			a.recentFilesMu.Unlock()
 		}
 	}
-	if v, ok := settings["workspace"].(string); ok {
-		a.workspace = v
-	}
-	a.settingsMu.Unlock()
 	a.saveSettings()
 }
 
@@ -408,7 +566,7 @@ func (a *App) saveRecentFilesLocked() {
 		log.Printf("marshal recent files: %v", err)
 		return
 	}
-	if err := os.WriteFile(a.recentPath(), data, 0644); err != nil {
+	if err := writeFileAtomic(a.recentPath(), data, 0600); err != nil {
 		log.Printf("write recent files: %v", err)
 	}
 }
@@ -443,6 +601,7 @@ func (a *App) AddRecent(path string) {
 	a.recentFilesMu.Lock()
 	defer a.recentFilesMu.Unlock()
 	max := a.recentFileMax
+	alreadyFirst := len(a.recentFiles) > 0 && a.recentFiles[0].Path == path
 	a.recentFiles = slices.DeleteFunc(a.recentFiles, func(f RecentFile) bool {
 		return f.Path == path
 	})
@@ -454,7 +613,9 @@ func (a *App) AddRecent(path string) {
 	if len(a.recentFiles) > max {
 		a.recentFiles = a.recentFiles[:max]
 	}
-	a.saveRecentFilesLocked()
+	if !alreadyFirst {
+		a.saveRecentFilesLocked() // a fresher timestamp alone waits for shutdown
+	}
 }
 
 // ClearRecent removes all entries from the recent files list and persists the
@@ -556,7 +717,7 @@ func (a *App) persistWindowState() {
 		log.Printf("marshal window state: %v", err)
 		return
 	}
-	if err := os.WriteFile(a.windowPath(), data, 0644); err != nil {
+	if err := writeFileAtomic(a.windowPath(), data, 0600); err != nil {
 		log.Printf("write window state: %v", err)
 	}
 }
@@ -650,6 +811,27 @@ func isMarkdown(name string) bool {
 	return ext == ".md" || ext == ".markdown" || ext == ".mdown" || ext == ".txt"
 }
 
+// hasVisibleChildren reports whether dir holds anything ListFiles would show.
+// It reads in batches and stops at the first match, so huge folders stay cheap.
+func hasVisibleChildren(dir string) bool {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	for {
+		entries, err := f.ReadDir(64)
+		for _, e := range entries {
+			if !strings.HasPrefix(e.Name(), ".") && (e.IsDir() || isMarkdown(e.Name())) {
+				return true
+			}
+		}
+		if err != nil { // includes io.EOF
+			return false
+		}
+	}
+}
+
 // ListFiles returns the directory tree for the workspace or a subdirectory.
 // The `rel` parameter is a slash-separated path relative to the workspace root
 // (empty string or "." means the workspace root).
@@ -694,6 +876,9 @@ func (a *App) ListFiles(rel string) ([]FileNode, error) {
 			continue
 		}
 		relPath = filepath.ToSlash(relPath)
+		if !e.IsDir() && !isMarkdown(name) {
+			continue
+		}
 		info, _ := e.Info()
 		node := FileNode{
 			Name:  name,
@@ -707,18 +892,7 @@ func (a *App) ListFiles(rel string) ([]FileNode, error) {
 			}
 		}
 		if e.IsDir() {
-			sub, _ := os.ReadDir(full)
-			for _, s := range sub {
-				if strings.HasPrefix(s.Name(), ".") {
-					continue
-				}
-				if s.IsDir() || isMarkdown(s.Name()) {
-					node.HasChildren = true
-					break
-				}
-			}
-		} else if !isMarkdown(name) {
-			continue
+			node.HasChildren = hasVisibleChildren(full)
 		}
 		nodes = append(nodes, node)
 	}
@@ -744,10 +918,24 @@ func (a *App) resolvePath(rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if abs != ws && !strings.HasPrefix(abs, ws+string(os.PathSeparator)) {
+	back, err := filepath.Rel(ws, abs)
+	if err != nil || !filepath.IsLocal(back) {
 		return "", os.ErrPermission
 	}
 	return abs, nil
+}
+
+// resolveEntry is resolvePath for destructive operations: it also refuses the
+// workspace root, which an empty or "." path would otherwise select.
+func (a *App) resolveEntry(rel string) (string, error) {
+	full, err := a.resolvePath(rel)
+	if err != nil {
+		return "", err
+	}
+	if full == filepath.Clean(a.GetWorkspace()) {
+		return "", os.ErrPermission
+	}
+	return full, nil
 }
 
 // FileStat describes size and modification time of a path on disk.
@@ -810,12 +998,12 @@ func (a *App) ReadFile(rel string) (string, error) {
 			return "", err
 		}
 	}
-	data, err := os.ReadFile(full)
+	content, err := readTextFile(full)
 	if err != nil {
 		return "", err
 	}
 	a.AddRecent(full)
-	return string(data), nil
+	return content, nil
 }
 
 // WriteFile saves content to a file. Relative paths are resolved within the
@@ -837,7 +1025,7 @@ func (a *App) WriteFile(path string, content string) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(full, []byte(content), 0644); err != nil {
+	if err := writeFileAtomic(full, []byte(content), 0644); err != nil {
 		return err
 	}
 	a.AddRecent(full)
@@ -872,7 +1060,7 @@ func (a *App) SaveFileAs(content string, suggestedName string) (string, error) {
 	if filepath.Ext(path) == "" {
 		path += ".md"
 	}
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+	if err := writeFileAtomic(path, []byte(content), 0644); err != nil {
 		return "", err
 	}
 	a.AddRecent(path)
@@ -899,7 +1087,7 @@ func (a *App) OpenFileDialog() (map[string]string, error) {
 	if err != nil || path == "" {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	content, err := readTextFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -907,7 +1095,7 @@ func (a *App) OpenFileDialog() (map[string]string, error) {
 	return map[string]string{
 		"path":    path,
 		"name":    filepath.Base(path),
-		"content": string(data),
+		"content": content,
 	}, nil
 }
 
@@ -933,7 +1121,7 @@ func (a *App) CreateFolder(rel string) error {
 // within the workspace. Path traversal is prevented by resolvePath.
 // Returns an error if the path cannot be resolved or the removal fails.
 func (a *App) DeletePath(rel string) error {
-	full, err := a.resolvePath(rel)
+	full, err := a.resolveEntry(rel)
 	if err != nil {
 		return err
 	}
@@ -945,13 +1133,24 @@ func (a *App) DeletePath(rel string) error {
 // boundary. Uses os.Rename (atomic on same filesystem). Returns an error if
 // either path cannot be resolved or the rename fails (e.g., cross-device).
 func (a *App) RenamePath(oldRel, newRel string) error {
-	oldFull, err := a.resolvePath(oldRel)
+	oldFull, err := a.resolveEntry(oldRel)
 	if err != nil {
 		return err
 	}
-	newFull, err := a.resolvePath(newRel)
+	newFull, err := a.resolveEntry(newRel)
 	if err != nil {
 		return err
+	}
+	// os.Rename silently replaces an existing file. A case-only rename on a
+	// case-insensitive disk finds the same file, which is fine.
+	if dst, err := os.Lstat(newFull); err == nil {
+		src, err := os.Lstat(oldFull)
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(src, dst) {
+			return fmt.Errorf("%s: %w", newRel, os.ErrExist)
+		}
 	}
 	return os.Rename(oldFull, newFull)
 }
@@ -994,6 +1193,23 @@ func (a *App) SaveSession(session map[string]interface{}) {
 // functions that require a context.
 func (a *App) GetContext() context.Context {
 	return a.currentContext()
+}
+
+// absArgs turns command-line file arguments into absolute paths based on the
+// directory the command ran in. Without this, relative arguments would be
+// looked up inside the workspace. Flags are dropped.
+func absArgs(args []string, dir string) []string {
+	out := make([]string, 0, len(args))
+	for _, p := range args {
+		if p == "" || strings.HasPrefix(p, "-") {
+			continue
+		}
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(dir, p)
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // SetPendingFiles stores file paths passed via CLI arguments or second-instance
@@ -1042,8 +1258,7 @@ func (a *App) SnapshotWindow() {
 // re-reading on every preview render. Files larger than 32 MiB are rejected
 // to prevent OOM in the webview (base64 adds ~33% overhead).
 //
-// Supported MIME types by extension: png, jpg/jpeg, gif, webp, svg, bmp, ico.
-// Other extensions default to application/octet-stream.
+// Supported extensions are listed in mediaTypes; any other file is refused.
 //
 // Returns the data URL on success, or an error if the file cannot be read,
 // is too large, or the path cannot be resolved.
@@ -1082,7 +1297,18 @@ func (a *App) ResolveMediaURL(markdownFile string, mediaPath string) (string, er
 
 	fi, err := os.Stat(full)
 	if err != nil {
-		return "", err
+		// Markdown destinations are URLs: "my%20pic.png", "pic.png?v=2".
+		if u, perr := url.Parse(filepath.ToSlash(full)); perr == nil && u.Path != "" {
+			full = filepath.FromSlash(u.Path)
+			fi, err = os.Stat(full)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	mime, ok := mediaTypes[strings.ToLower(filepath.Ext(full))]
+	if !ok || !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a supported image", full)
 	}
 	// Cap decode size: a huge file would be fully read, base64-encoded (~1.33x)
 	// and held in the cache; refuse instead of OOMing the webview.
@@ -1097,24 +1323,6 @@ func (a *App) ResolveMediaURL(markdownFile string, mediaPath string) (string, er
 	data, err := os.ReadFile(full)
 	if err != nil {
 		return "", err
-	}
-	mime := "application/octet-stream"
-	ext := strings.ToLower(filepath.Ext(full))
-	switch ext {
-	case ".png":
-		mime = "image/png"
-	case ".jpg", ".jpeg":
-		mime = "image/jpeg"
-	case ".gif":
-		mime = "image/gif"
-	case ".webp":
-		mime = "image/webp"
-	case ".svg":
-		mime = "image/svg+xml"
-	case ".bmp":
-		mime = "image/bmp"
-	case ".ico":
-		mime = "image/x-icon"
 	}
 	enc := base64.StdEncoding.EncodeToString(data)
 	dataURL := "data:" + mime + ";base64," + enc

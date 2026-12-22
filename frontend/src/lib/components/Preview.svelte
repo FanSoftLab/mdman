@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { renderDocument, type MarkdownBlock } from '../markdown';
-	import { resolveMediaCached } from '../mediaCache';
-	import mermaid from 'mermaid';
+	import { renderDocument, type MarkdownBlock, type TocEntry } from '../markdown';
+	import { prepareBlockHtml, type PreparedHtml } from '../previewHtml';
+	import { clearMediaCache } from '../mediaCache';
 	import { appState } from '../appState.svelte';
 	import { t } from '../i18n/index.svelte';
 	import markdownLightCss from 'github-markdown-css/github-markdown-light.css?inline';
@@ -14,13 +14,16 @@
 		baseFilePath?: string;
 		onscroll?: (scrollInfo: { scrollTop: number; scrollHeight: number; clientHeight: number }) => void;
 		ondimensionschange?: () => void; // Called when section dimensions are measured/updated
+		/** Headings of the rendered document */
+		ontoc?: (toc: TocEntry[]) => void;
 		class?: string;
 	}
 
-	let { content = '', baseFilePath = '', onscroll, ondimensionschange, class: className = '' }: Props = $props();
+	let { content = '', baseFilePath = '', onscroll, ondimensionschange, ontoc, class: className = '' }: Props = $props();
 
 	let previewContainer: HTMLDivElement;
-	let blocks = $state<MarkdownBlock[]>([]);
+	// Raw state: blocks are replaced as a whole, so deep proxies would only cost time.
+	let blocks = $state.raw<MarkdownBlock[]>([]);
 	let isSyncingScroll = false;
 	let isRendering = false; // Flag to block scroll sync during re-render
 	let processingTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -37,38 +40,34 @@
 		previewDimension: SectionDimension;
 	}
 
-	let sectionInfoList = $state<SectionInfo[]>([]);
+	let sectionInfoList: SectionInfo[] = [];
 
-	async function resolveImagesInHtml(html: string, base: string): Promise<string> {
-		if (!html || !base) return html;
-		// Match src="..." in img tags (markdown and raw HTML)
-		const re = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)(\2)/gi;
-		const matches = [...html.matchAll(re)];
-		if (!matches.length) return html;
-		let out = html;
-		// resolve unique srcs through the cross-render cache (no repeated Go IPC)
-		for (const m of matches) {
-			const src = m[3];
-			const lower = src.toLowerCase();
-			if (lower.startsWith('http://') || lower.startsWith('https://') ||
-				lower.startsWith('data:') || lower.startsWith('blob:') || lower.startsWith('wails://')) {
-				continue;
-			}
-			if (!resolvedSrcCache.has(src)) {
-				resolvedSrcCache.set(src, await resolveMediaCached(base, src));
-			}
+	// Prepared HTML of the blocks on screen, keyed by rendered HTML. Rebuilt on
+	// every render, so it never outgrows the document.
+	let prepared = new Map<string, PreparedHtml>();
+	let preparedFor = '';
+
+	async function prepareBlocks(list: MarkdownBlock[], base: string): Promise<MarkdownBlock[]> {
+		const copyLabel = t('copyCode');
+		const context = `${base}|${copyLabel}`;
+		const previous = context === preparedFor ? prepared : new Map<string, PreparedHtml>();
+		const next = new Map<string, PreparedHtml>();
+		const out: MarkdownBlock[] = [];
+		for (const block of list) {
+			const ready =
+				next.get(block.html) ??
+				previous.get(block.html) ??
+				(await prepareBlockHtml(block.html, base, copyLabel));
+			next.set(block.html, ready);
+			out.push({ ...block, html: ready.html });
 		}
-		out = out.replace(re, (_full, pre, quote, src, q2) => {
-			return pre + quote + (resolvedSrcCache.get(src) || src) + q2;
-		});
-		// also markdown-style already converted; handle src='...'
+		prepared = next;
+		preparedFor = context;
 		return out;
 	}
 
-	// Per-render-cycle resolution map: unique src -> data URL, reused across blocks
-	let resolvedSrcCache = new Map<string, string>();
-
-	// Light stylesheets for the preview (github-markdown + highlight.js), toggled by preview theme
+	// Light stylesheets for the preview (github-markdown + highlight.js). They apply
+	// on screen with the light preview theme, and always when printing.
 	let markdownLightStyle: HTMLStyleElement | null = null;
 	let hljsLightStyle: HTMLStyleElement | null = null;
 
@@ -76,34 +75,39 @@
 		if (markdownLightStyle && hljsLightStyle) return;
 		if (!markdownLightStyle) {
 			markdownLightStyle = document.createElement('style');
-			markdownLightStyle.media = 'not all';
+			markdownLightStyle.media = 'print';
 			markdownLightStyle.textContent = markdownLightCss;
 			document.head.appendChild(markdownLightStyle);
 		}
 		if (!hljsLightStyle) {
 			hljsLightStyle = document.createElement('style');
-			hljsLightStyle.media = 'not all';
+			hljsLightStyle.media = 'print';
 			hljsLightStyle.textContent = hljsLightCss;
 			document.head.appendChild(hljsLightStyle);
 		}
 	}
 
-	function applyMermaidTheme(theme: 'dark' | 'light') {
+	// Mermaid is large; load it only when a document contains a diagram.
+	let mermaidModule: Promise<typeof import('mermaid').default> | null = null;
+
+	async function loadMermaid(theme: 'dark' | 'light') {
+		mermaidModule ??= import('mermaid').then((m) => m.default);
+		const mermaid = await mermaidModule;
 		mermaid.initialize({
 			startOnLoad: false,
 			theme: theme === 'light' ? 'default' : 'dark',
-			securityLevel: 'loose',
+			// Diagram text comes from untrusted documents.
+			securityLevel: 'strict',
 			fontFamily: 'inherit',
 			htmlLabels: false,
 			markdownAutoWrap: true,
 			wrap: true,
 		});
+		return mermaid;
 	}
 
 	// Initialize mermaid and set up resize observer for dimension changes
 	onMount(() => {
-		applyMermaidTheme(appState.resolvedPreviewTheme);
-
 		// Use ResizeObserver to detect any size changes (images, dynamic content, etc.)
 		let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
 		const resizeObserver = new ResizeObserver(() => {
@@ -119,7 +123,21 @@
 			resizeObserver.observe(previewContainer);
 		}
 
+		// Images may have been edited in another app meanwhile.
+		const refreshImages = () => {
+			clearMediaCache();
+			let stale = false;
+			for (const [html, entry] of prepared) {
+				if (entry.hasLocalImages) stale = prepared.delete(html);
+			}
+			if (stale) requestRender();
+		};
+		window.addEventListener('focus', refreshImages);
+
 		return () => {
+			destroyed = true;
+			window.removeEventListener('focus', refreshImages);
+			if (processingTimeout) clearTimeout(processingTimeout);
 			resizeObserver.disconnect();
 			if (resizeTimeout) clearTimeout(resizeTimeout);
 		};
@@ -129,15 +147,14 @@
 	$effect(() => {
 		const isLight = appState.resolvedPreviewTheme === 'light';
 		ensureLightStylesheets();
-		if (markdownLightStyle) markdownLightStyle.media = isLight ? 'all' : 'not all';
-		if (hljsLightStyle) hljsLightStyle.media = isLight ? 'all' : 'not all';
+		if (markdownLightStyle) markdownLightStyle.media = isLight ? 'all' : 'print';
+		if (hljsLightStyle) hljsLightStyle.media = isLight ? 'all' : 'print';
 	});
 
 	// Re-initialize mermaid and re-render diagrams when the preview theme changes
 	$effect(() => {
-		const theme = appState.resolvedPreviewTheme;
+		appState.resolvedPreviewTheme;
 		if (!previewContainer) return;
-		applyMermaidTheme(theme);
 		const rendered = previewContainer.querySelectorAll('.mermaid[data-rendered]');
 		if (rendered.length > 0) {
 			rendered.forEach((div) => div.removeAttribute('data-rendered'));
@@ -145,71 +162,60 @@
 		}
 	});
 
-	// Debounced block processing when content changes
-	$effect(() => {
-		const currentContent = content;
-		const _baseTrack = baseFilePath; // re-resolve images when file path changes
+	let destroyed = false;
+	let isProcessing = false;
+	let renderRequested = false;
 
-		// Clear any pending processing
-		if (processingTimeout) {
-			clearTimeout(processingTimeout);
-		}
-
-		// Adaptive debounce: shorter for small docs, longer for large ones
-		const debounceMs = (currentContent?.length ?? 0) > 50000 ? 150 : 80;
-
-		// Debounce processing to avoid excessive updates
-		processingTimeout = setTimeout(async () => {
-			try {
-				// Incremental render: only blocks whose source changed are re-rendered;
-				// TOC comes from the same AST pass (no extra parse).
-				const result = await renderDocument(blocks, currentContent || '');
+	// One render at a time: results can never arrive out of order, and typing
+	// during a slow render queues a single follow-up instead of a backlog.
+	async function requestRender() {
+		renderRequested = true;
+		if (isProcessing) return;
+		isProcessing = true;
+		try {
+			while (renderRequested && !destroyed) {
+				renderRequested = false;
+				const source = content;
 				const base = baseFilePath;
-				let resolvedBlocks = result.blocks;
-					if (base) {
-						// dedupe resolutions within this render cycle; cross-render caching
-						// lives in mediaCache (avoids repeated Go IPC + base64 work)
-						resolvedSrcCache = new Map<string, string>();
-						// Only re-resolve images for blocks that actually changed
-						const changedSet = new Set(result.changedIndexes);
-						resolvedBlocks = [];
-						for (let i = 0; i < result.blocks.length; i++) {
-							const b = result.blocks[i];
-							if (changedSet.has(i)) {
-								resolvedBlocks.push({
-									...b,
-									html: await resolveImagesInHtml(b.html, base)
-								});
-							} else {
-								resolvedBlocks.push(b);
-							}
-						}
-					}
-				blocks = resolvedBlocks;
-			} catch (err) {
-				console.error('preview render failed', err);
-				// Fallback: show raw content so the pane is never blank
-				blocks = [{
-					id: 'fallback',
-					source: currentContent || '',
-					html: `<pre>${(currentContent || '').replace(/[&<>]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c] as string))}</pre>`,
-					startLine: 1,
-					endLine: 1,
-				} as any];
+				try {
+					const result = await renderDocument(source);
+					const next = await prepareBlocks(result.blocks, base);
+					// The user switched files meanwhile: do not show the old one.
+					if (destroyed || base !== baseFilePath) continue;
+					blocks = next;
+					ontoc?.(result.toc);
+				} catch (err) {
+					console.error('preview render failed', err);
+					// Show the raw text so the pane is never blank
+					const pre = document.createElement('pre');
+					pre.textContent = source;
+					blocks = [{ id: 'fallback', source, html: pre.outerHTML, startLine: 1, endLine: 1 }];
+				}
 			}
-		}, debounceMs);
+		} finally {
+			isProcessing = false;
+		}
+	}
+
+	// Debounced block processing when content or the file changes
+	$effect(() => {
+		const length = content.length;
+		baseFilePath;
+		if (processingTimeout) clearTimeout(processingTimeout);
+		// Adaptive debounce: shorter for small docs, longer for large ones
+		processingTimeout = setTimeout(() => void requestRender(), length > 50000 ? 150 : 80);
 	});
 
 	// Render mermaid diagrams for newly added/updated blocks
 	$effect(() => {
+		contentVersion++;
 		if (blocks.length > 0 && previewContainer) {
 			// Block scroll sync during rendering
 			isRendering = true;
 			
-			// Use tick to ensure DOM is updated, then render mermaid and add copy buttons
+			// Use tick to ensure DOM is updated, then render mermaid
 			tick().then(async () => {
 				await renderMermaidDiagrams();
-				addCopyButtons();
 				
 				// Wait for all images and dynamic content to load before measuring
 				await waitForContentToLoad();
@@ -284,16 +290,17 @@
 	}
 
 	// Measure the dimensions of each section in the preview
+	let contentVersion = 0;
 	let lastMeasureKey = '';
 	function measureSectionDimensions() {
 		if (!previewContainer) return;
 
 		// Skip redundant re-measurements: ResizeObserver fires on every content
-		// size change; unless scrollHeight or the container box actually changed,
+		// size change; unless the content, scrollHeight or the container box changed,
 		// the dimensions would come out identical.
 		const containerRect = previewContainer.getBoundingClientRect();
 		const scrollTop = previewContainer.scrollTop;
-		const key = `${blocks.length}|${Math.round(containerRect.width)}|${Math.round(containerRect.height)}|${previewContainer.scrollHeight}`;
+		const key = `${contentVersion}|${Math.round(containerRect.width)}|${Math.round(containerRect.height)}|${previewContainer.scrollHeight}`;
 		if (key === lastMeasureKey) return;
 		lastMeasureKey = key;
 
@@ -372,66 +379,48 @@
 		await document.fonts.ready;
 		
 		const mermaidDivs = previewContainer.querySelectorAll('.mermaid:not([data-rendered])');
+		if (!mermaidDivs.length) return;
+		const mermaid = await loadMermaid(appState.resolvedPreviewTheme);
 		for (const div of mermaidDivs) {
 			const code = div.getAttribute('data-mermaid');
 			if (code) {
 				try {
 					const id = `mermaid-${Math.random().toString(36).substr(2, 9)}`;
 					// Pass the container element so mermaid can inherit its font-family
-					const { svg } = await mermaid.render(id, code, div as HTMLElement);
+					const { svg } = await mermaid.render(id, decodeURIComponent(code), div as HTMLElement);
 					div.innerHTML = svg;
 					div.setAttribute('data-rendered', 'true');
 				} catch (err) {
 					console.error('Mermaid render error:', err);
-					div.innerHTML = `<pre class="mermaid-error">${t('mermaidRenderError')}: ${err}</pre>`;
+					const message = document.createElement('pre');
+					message.className = 'mermaid-error';
+					message.textContent = `${t('mermaidRenderError')}: ${err}`;
+					div.replaceChildren(message);
 					div.setAttribute('data-rendered', 'true');
 				}
 			}
 		}
 	}
 
-	// Add copy buttons to code blocks
-	function addCopyButtons() {
-		if (!previewContainer) return;
-		
-		const codeBlocks = previewContainer.querySelectorAll('pre:not([data-copy-added])');
-		for (const pre of codeBlocks) {
-			// Skip mermaid blocks
-			if (pre.closest('.mermaid')) continue;
-			
-			pre.setAttribute('data-copy-added', 'true');
-			
-			// Create wrapper for positioning
-			const wrapper = document.createElement('div');
-			wrapper.className = 'code-block-wrapper';
-			pre.parentNode?.insertBefore(wrapper, pre);
-			wrapper.appendChild(pre);
-			
-			// Create copy button
-			const copyBtn = document.createElement('button');
-			copyBtn.className = 'copy-code-btn';
-			copyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
-			copyBtn.title = t('copyCode');
-			
-			copyBtn.addEventListener('click', async () => {
-				const code = pre.querySelector('code');
-				const text = code?.textContent || pre.textContent || '';
-				
-				try {
-					await navigator.clipboard.writeText(text);
-					copyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
-					copyBtn.classList.add('copied');
-					
-					setTimeout(() => {
-						copyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
-						copyBtn.classList.remove('copied');
-					}, 2000);
-				} catch (err) {
-					console.error('Failed to copy:', err);
-				}
-			});
-			
-			wrapper.appendChild(copyBtn);
+	const CHECK_ICON =
+		'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+	async function handleClick(event: MouseEvent) {
+		const button = (event.target as Element).closest('.copy-code-btn');
+		if (!button || button.classList.contains('copied')) return;
+		const pre = button.parentElement?.querySelector('pre');
+		if (!pre) return;
+		try {
+			await navigator.clipboard.writeText(pre.textContent || '');
+			const icon = button.innerHTML;
+			button.innerHTML = CHECK_ICON;
+			button.classList.add('copied');
+			setTimeout(() => {
+				button.innerHTML = icon;
+				button.classList.remove('copied');
+			}, 2000);
+		} catch (err) {
+			console.error('Failed to copy:', err);
 		}
 	}
 
@@ -671,37 +660,21 @@
 		
 		// Re-render mermaid diagrams with light theme for printing
 		const mermaidDivs = clone.querySelectorAll('.mermaid');
+		const mermaid = mermaidDivs.length ? await loadMermaid('light') : null;
 		for (const div of mermaidDivs) {
 			const code = div.getAttribute('data-mermaid');
-			if (code) {
+			if (code && mermaid) {
 				try {
-					// Temporarily switch to light theme with wrapping enabled
-					mermaid.initialize({
-						startOnLoad: false,
-						theme: 'default',
-						securityLevel: 'loose',
-						fontFamily: 'inherit',
-						htmlLabels: false,
-						markdownAutoWrap: true,
-						wrap: true
-					});
 					const id = `mermaid-print-${Math.random().toString(36).substr(2, 9)}`;
-					// Pass the original div for font inheritance context
-					const { svg } = await mermaid.render(id, code, div as HTMLElement);
+					const { svg } = await mermaid.render(id, decodeURIComponent(code));
 					div.innerHTML = svg;
 					
 					// Normalize the SVG for better print output
 					const svgElement = div.querySelector('svg');
 					if (svgElement) {
-						// Remove fixed height/width, let CSS control sizing
+						// Mermaid's own max-width stays: it is the natural size, and
+						// without it a tiny diagram would fill the whole page.
 						svgElement.removeAttribute('height');
-						svgElement.removeAttribute('width');
-						
-						// Remove inline max-width style that mermaid sets (often huge values)
-						svgElement.style.removeProperty('max-width');
-						
-						// Set proper responsive sizing
-						svgElement.style.maxWidth = '100%';
 						svgElement.style.height = 'auto';
 						svgElement.style.display = 'block';
 						svgElement.style.margin = '0 auto';
@@ -726,23 +699,14 @@
 							}
 						}
 					}
-					
-					// Restore the current preview theme after printing
-					mermaid.initialize({
-						startOnLoad: false,
-						theme: appState.resolvedPreviewTheme === 'light' ? 'default' : 'dark',
-						securityLevel: 'loose',
-						fontFamily: 'inherit',
-						htmlLabels: false,
-						markdownAutoWrap: true,
-						wrap: true
-					});
 				} catch (err) {
 					console.error('Mermaid print render error:', err);
 				}
 			}
 		}
 		
+		if (mermaid) await loadMermaid(appState.resolvedPreviewTheme);
+
 		// Extract content from markdown-block wrappers to get clean HTML
 		const blockDivs = clone.querySelectorAll('.markdown-block');
 		if (blockDivs.length > 0) {
@@ -764,8 +728,10 @@
 	}
 </script>
 
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (delegates to real buttons) -->
 <div
 	bind:this={previewContainer}
+	onclick={handleClick}
 	class="preview-container markdown-body {className}"
 	onscroll={handleScroll}
 >

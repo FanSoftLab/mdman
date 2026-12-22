@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		EditorView,
 		keymap,
@@ -36,7 +36,13 @@
 		searchKeymap,
 		highlightSelectionMatches,
 		search,
-		openSearchPanel
+		openSearchPanel,
+		SearchQuery,
+		setSearchQuery,
+		findNext,
+		findPrevious,
+		replaceNext,
+		replaceAll
 	} from '@codemirror/search';
 	import { lintKeymap } from '@codemirror/lint';
 	import { tags } from '@lezer/highlight';
@@ -45,6 +51,8 @@
 
 	interface Props {
 		value?: string;
+		/** Identifies the open document; each one keeps its own undo history */
+		docId?: string;
 		onchange?: (value: string) => void;
 		onscroll?: (scrollInfo: {
 			scrollTop: number;
@@ -57,6 +65,7 @@
 
 	let {
 		value = '',
+		docId = '',
 		onchange,
 		onscroll,
 		ondimensionschange,
@@ -69,7 +78,7 @@
 	let isSyncingScroll = false;
 
 	// Text buffering for performance optimization
-	let changeBuffer: string | null = null;
+	let changePending = false;
 	let changeTimeout: ReturnType<typeof setTimeout> | null = null;
 	const BUFFER_DELAY = 50; // milliseconds - debounce rapid changes
 
@@ -670,6 +679,51 @@
 	}
 
 	// Create the editor extensions
+	/** Deliver buffered typing now. Call before reading, saving or switching. */
+	export function flush() {
+		if (changeTimeout) clearTimeout(changeTimeout);
+		changeTimeout = null;
+		if (!changePending || !view) return;
+		changePending = false;
+		onchange?.(view.state.doc.toString());
+	}
+
+	/** Forget the undo history of a closed document. */
+	export function forget(id: string) {
+		savedStates.delete(id);
+	}
+
+	const savedStates = new Map<string, EditorState>();
+	let currentDocId = '';
+
+	function editorThemeExtensions() {
+		const isLight = appState.resolvedAppTheme === 'light';
+		return [
+			isLight ? githubLightTheme : githubDarkTheme,
+			syntaxHighlighting(isLight ? githubLightHighlightStyle : githubDarkHighlightStyle)
+		];
+	}
+
+	function searchFor(query: string, caseSensitive: boolean, replacement = ''): EditorView | null {
+		if (!view || !query) return null;
+		view.dispatch({
+			effects: setSearchQuery.of(
+				new SearchQuery({ search: query, caseSensitive, literal: true, replace: replacement })
+			)
+		});
+		return view;
+	}
+
+	export function find(query: string, caseSensitive: boolean, backwards = false) {
+		const target = searchFor(query, caseSensitive);
+		if (target) (backwards ? findPrevious : findNext)(target);
+	}
+
+	export function replace(query: string, replacement: string, caseSensitive: boolean, all: boolean) {
+		const target = searchFor(query, caseSensitive, replacement);
+		if (target) (all ? replaceAll : replaceNext)(target);
+	}
+
 	function createExtensions() {
 		return [
 			// ===== CUSTOM KEYMAPS with HIGHEST PRECEDENCE (overrides ALL defaults) =====
@@ -960,7 +1014,7 @@
 			}),
 
 			// GitHub Dark theme and highlighting
-			themeCompartment.of([githubDarkTheme, syntaxHighlighting(githubDarkHighlightStyle)]),
+			themeCompartment.of(editorThemeExtensions()),
 
 			// Word wrap (dynamic)
 			wordWrapCompartment.of(appState.wordWrap ? EditorView.lineWrapping : []),
@@ -968,18 +1022,9 @@
 			// Update listener for doc changes with text buffering optimization
 			EditorView.updateListener.of((update) => {
 				if (update.docChanged && !isUpdating) {
-					const content = update.state.doc.toString();
-					changeBuffer = content;
-
-					// Clear existing timeout and set new debounced callback
+					changePending = true;
 					if (changeTimeout) clearTimeout(changeTimeout);
-					changeTimeout = setTimeout(() => {
-						if (changeBuffer !== null) {
-							onchange?.(changeBuffer);
-						}
-						changeBuffer = null;
-						changeTimeout = null;
-					}, BUFFER_DELAY);
+					changeTimeout = setTimeout(flush, BUFFER_DELAY);
 				}
 			}),
 
@@ -1683,25 +1728,17 @@
 			state,
 			parent: editorContainer
 		});
+		currentDocId = docId;
 
 		return () => {
 			window.removeEventListener('keydown', handleKeyDown);
+			flush();
 			view?.destroy();
+			view = null;
 			resizeObserver.disconnect();
 			if (resizeTimeout) clearTimeout(resizeTimeout);
 			if (resizeFrameId) cancelAnimationFrame(resizeFrameId);
 		};
-	});
-
-	onDestroy(() => {
-		// Flush any pending text change before destroying
-		if (changeTimeout) {
-			clearTimeout(changeTimeout);
-			if (changeBuffer !== null) {
-				onchange?.(changeBuffer);
-			}
-		}
-		view?.destroy();
 	});
 
 	// Update editor content when value prop changes.
@@ -1711,7 +1748,29 @@
 	let lastExternalValue: string | null = null;
 	$effect(() => {
 		const v = value;
+		const id = docId;
 		if (!view) return;
+		if (id !== currentDocId) {
+			savedStates.set(currentDocId, view.state);
+			currentDocId = id;
+			lastExternalValue = v;
+			const saved = savedStates.get(id);
+			view.setState(
+				saved && saved.doc.toString() === v
+					? saved
+					: EditorState.create({ doc: v, extensions: createExtensions() })
+			);
+			// Settings may have changed while the saved state was in the background.
+			view.dispatch({
+				effects: [
+					themeCompartment.reconfigure(untrack(editorThemeExtensions)),
+					wordWrapCompartment.reconfigure(
+						untrack(() => appState.wordWrap) ? EditorView.lineWrapping : []
+					)
+				]
+			});
+			return;
+		}
 		if (lastExternalValue === null) {
 			// first run: one-time sync with the doc created in onMount
 			if (v !== view.state.doc.toString()) {
@@ -1742,13 +1801,7 @@
 	// Switch CodeMirror theme with app theme (reactive via appState)
 	$effect(() => {
 		if (!view) return;
-		const isLight = appState.resolvedAppTheme === 'light';
-		view.dispatch({
-			effects: themeCompartment.reconfigure([
-				isLight ? githubLightTheme : githubDarkTheme,
-				syntaxHighlighting(isLight ? githubLightHighlightStyle : githubDarkHighlightStyle)
-			])
-		});
+		view.dispatch({ effects: themeCompartment.reconfigure(editorThemeExtensions()) });
 	});
 
 	// Update word wrap when setting changes
@@ -1791,8 +1844,9 @@
 
 		const newSections: EditorSectionInfo[] = [];
 		const totalLines = view.state.doc.lines;
-		const contentDOM = view.contentDOM;
-		const scrollDOM = view.scrollDOM;
+		// lineBlockAt answers from CodeMirror's height map, so no layout is forced
+		// even with thousands of sections. Wrapped lines are included.
+		const padding = view.documentPadding.top;
 
 		for (const section of sections) {
 			// Get the DOM positions for the start and end lines
@@ -1803,82 +1857,8 @@
 			const startLineObj = view.state.doc.line(startLine);
 			const endLineObj = view.state.doc.line(endLine);
 
-			// Use coordsAtPos to get actual DOM coordinates which account for word wrap
-			// This gives us the true visual position of wrapped text
-			const startPos = startLineObj.from;
-			const endPos = endLineObj.to;
-
-			// Get the visual coordinates - this accounts for ALL wrapping
-			const startCoords = view.coordsAtPos(startPos, 1); // 1 = get top of line
-			const endCoords = view.coordsAtPos(endPos, -1); // -1 = get bottom of line
-
-			let startOffset: number;
-			let endOffset: number;
-
-			if (startCoords && endCoords) {
-				// Convert viewport coordinates to scroll-relative coordinates
-				const scrollTop = scrollDOM.scrollTop;
-				const contentRect = contentDOM.getBoundingClientRect();
-				const scrollRect = scrollDOM.getBoundingClientRect();
-
-				// Calculate offset relative to the scroll container's content
-				startOffset = startCoords.top - scrollRect.top + scrollTop;
-				endOffset = endCoords.bottom - scrollRect.top + scrollTop;
-			} else {
-				// Fallback to lineBlockAt if coordsAtPos fails
-				const startBlock = view.lineBlockAt(startPos);
-				const endBlock = view.lineBlockAt(endPos);
-				startOffset = startBlock.top;
-				endOffset = endBlock.bottom;
-			}
-
-			// For multi-line sections with word wrap, we need to check all lines
-			// to ensure we capture the full visual extent
-			if (startLine < endLine && startCoords && endCoords) {
-				let minTop = startOffset;
-				let maxBottom = endOffset;
-
-				// Check a sample of lines to find true bounds (checking every line is expensive)
-				const linesToCheck = Math.min(endLine - startLine + 1, 30);
-				const step = Math.max(1, Math.floor((endLine - startLine) / linesToCheck));
-
-				for (let lineNum = startLine; lineNum <= endLine; lineNum += step) {
-					const lineObj = view.state.doc.line(lineNum);
-					const lineStart = view.coordsAtPos(lineObj.from, 1);
-					const lineEnd = view.coordsAtPos(lineObj.to, -1);
-
-					if (lineStart && lineEnd) {
-						const scrollTop = scrollDOM.scrollTop;
-						const scrollRect = scrollDOM.getBoundingClientRect();
-
-						const lineTop = lineStart.top - scrollRect.top + scrollTop;
-						const lineBottom = lineEnd.bottom - scrollRect.top + scrollTop;
-
-						minTop = Math.min(minTop, lineTop);
-						maxBottom = Math.max(maxBottom, lineBottom);
-					}
-				}
-
-				// Always check the last line
-				if (endLine % step !== 0) {
-					const lastLineStart = view.coordsAtPos(endLineObj.from, 1);
-					const lastLineEnd = view.coordsAtPos(endLineObj.to, -1);
-
-					if (lastLineStart && lastLineEnd) {
-						const scrollTop = scrollDOM.scrollTop;
-						const scrollRect = scrollDOM.getBoundingClientRect();
-
-						const lastTop = lastLineStart.top - scrollRect.top + scrollTop;
-						const lastBottom = lastLineEnd.bottom - scrollRect.top + scrollTop;
-
-						minTop = Math.min(minTop, lastTop);
-						maxBottom = Math.max(maxBottom, lastBottom);
-					}
-				}
-
-				startOffset = minTop;
-				endOffset = maxBottom;
-			}
+			const startOffset = view.lineBlockAt(startLineObj.from).top + padding;
+			const endOffset = view.lineBlockAt(endLineObj.to).bottom + padding;
 
 			// Ensure valid dimensions (handle edge cases)
 			const height = Math.max(0, endOffset - startOffset);

@@ -191,5 +191,8 @@ const en: Record<string, string> = {
   untitled: 'untitled.md',
 
   // TabBar - dynamic content doesn't need translation
+  confirmCloseTab: 'Close “{name}” and discard its unsaved changes?',
+  confirmOverwrite: '“{name}” was changed by another program. Overwrite it?',
+  saveFailed: 'Could not save the file',
 };
 export default en;

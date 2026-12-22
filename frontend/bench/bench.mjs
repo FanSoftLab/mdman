@@ -3,12 +3,9 @@
 // Usage: node --expose-gc bench/bench.mjs --out /out/frontend-bench.json
 //
 // Scenarios:
-//   fullRender-100k / fullRender-1M  — full document render via processMarkdownBlocks
-//   tocExtract-100k / tocExtract-1M  — extractTableOfContents (full AST pass)
+//   fullRender-100k / fullRender-1M  — whole document, blocks cached after warmup
 //   editOneBlock-200                 — re-render after editing 1 of 200 blocks
-//                                      (uses renderDocument(prev, doc) when available,
-//                                       falls back to full processMarkdownBlocks)
-//   renderOneBlock                   — single block render
+//   renderOneBlock                   — single block render, no cache
 //
 // Always writes golden.json (block HTML dump of synth-100k) next to --out
 // so bench.sh can verify output equivalence between runs.
@@ -30,12 +27,12 @@ function argOf(name, def) {
 }
 const outPath = argOf('--out', 'frontend-bench.json');
 
-// ---- esbuild bundle of src/lib/markdown.ts (pure JS deps, node-safe) ----
+// ---- esbuild bundle of src/lib/markdownCore.ts (pure JS deps, node-safe) ----
 async function bundleMarkdown() {
 	const dir = await mkdtemp(path.join(tmpdir(), 'mdmark-bench-'));
 	const outfile = path.join(dir, 'markdown.bundle.mjs');
 	await build({
-		entryPoints: [path.join(srcRoot, 'src/lib/markdown.ts')],
+		entryPoints: [path.join(srcRoot, 'src/lib/markdownCore.ts')],
 		outfile,
 		bundle: true,
 		format: 'esm',
@@ -138,7 +135,7 @@ async function bench(name, fn, runs) {
 }
 
 const md = await bundleMarkdown();
-const hasIncremental = typeof md.renderDocument === 'function';
+const renderBlocks = async (doc) => (await md.renderMarkdown(doc)).blocks;
 
 const doc100k = genDoc(100 * 1024);
 const doc1M = genDoc(1024 * 1024);
@@ -148,25 +145,18 @@ const para200 = Array.from(
 	(_, i) =>
 		`Paragraph ${i}: lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.`
 );
-const doc200 = para200.join('\n\n');
 const edited200 = para200.map((b, i) => (i === 100 ? b + ' edited' : b)).join('\n\n');
-const prev200 = await md.processMarkdownBlocks(doc200);
 
 const scenarios = [];
-scenarios.push(await bench('fullRender-100k', async () => { sink += (await md.processMarkdownBlocks(doc100k)).length; }, 5));
-scenarios.push(await bench('fullRender-1M', async () => { sink += (await md.processMarkdownBlocks(doc1M)).length; }, 3));
-scenarios.push(await bench('tocExtract-100k', async () => { sink += md.extractTableOfContents(doc100k).length; }, 5));
-scenarios.push(await bench('tocExtract-1M', async () => { sink += md.extractTableOfContents(doc1M).length; }, 3));
+scenarios.push(await bench('fullRender-100k', async () => { sink += (await renderBlocks(doc100k)).length; }, 5));
+scenarios.push(await bench('fullRender-1M', async () => { sink += (await renderBlocks(doc1M)).length; }, 3));
+let edit = 0;
 scenarios.push(
 	await bench(
 		'editOneBlock-200',
 		async () => {
-			if (hasIncremental) {
-				const r = await md.renderDocument(prev200, edited200);
-				sink += r.changedIndexes.length;
-			} else {
-				sink += (await md.processMarkdownBlocks(edited200)).length;
-			}
+			// a new text every run, otherwise the block cache would answer
+			sink += (await renderBlocks(edited200 + ++edit)).length;
 		},
 		7
 	)
@@ -180,7 +170,6 @@ for (const m of doc100k.matchAll(imageRe)) imageCount++;
 const summary = {
 	scenarios,
 	meta: {
-		incrementalApi: hasIncremental,
 		uniqueImagesPerRender100k: imageCount,
 		doc100kBytes: doc100k.length,
 		doc1MBytes: doc1M.length,
@@ -194,7 +183,7 @@ await mkdir(outDir, { recursive: true });
 await writeFile(outPath, JSON.stringify(summary, null, 2));
 
 // golden block dump for equivalence check across runs
-const goldenBlocks = await md.processMarkdownBlocks(doc100k);
+const goldenBlocks = await renderBlocks(doc100k);
 const golden = {
 	fixture: 'synth-100k',
 	fixtureHash: createHash('sha256').update(doc100k).digest('hex'),

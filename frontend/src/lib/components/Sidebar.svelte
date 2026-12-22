@@ -27,6 +27,7 @@
 	}
 
 	$effect(() => {
+		openDirs = {};
 		if (workspace) refresh('');
 		else nodes = [];
 	});
@@ -34,8 +35,9 @@
 	async function openFolder() {
 		const path = await platform.selectWorkspace();
 		if (path) {
+			const same = path === workspace;
 			onworkspace?.(path);
-			await refresh('');
+			if (same) await refresh('');
 		}
 	}
 
@@ -46,9 +48,12 @@
 			return;
 		}
 		openDirs = { ...openDirs, [key]: true };
-		if (!node.children?.length) {
+		try {
+			// Always reread, so files created since the last expansion show up.
 			const children = await platform.listFiles(node.path);
 			nodes = patchChildren(nodes, node.path, children);
+		} catch (e) {
+			void platform.showError(String(e));
 		}
 	}
 
@@ -71,7 +76,7 @@
 			const abs = workspace ? `${workspace.replace(/[/\\]$/, '')}/${node.path}` : node.path;
 			onopenfile?.(abs, content);
 		} catch (e) {
-			console.error(e);
+			void platform.showError(String(e));
 		}
 	}
 </script>

@@ -5,6 +5,31 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 
 ## Unreleased
+### Security
+- Sanitize rendered Markdown with DOMPurify. Before, HTML in an opened document could run scripts with access to the file API.
+- Run Mermaid in `strict` mode and add a Content Security Policy to builds.
+- Open links in the system browser. The app window never leaves the app.
+- Print with bundled styles only. Nothing is downloaded from a CDN.
+- `ResolveMediaURL` serves image files only. `DeletePath` refuses the workspace root. `RenamePath` does not replace an existing file.
+- Pin the Go toolchain to 1.27.5 and update DOMPurify to fix known vulnerabilities.
+
+### Added
+- Ask before a tab or the window closes with unsaved changes, and before a save replaces a file changed by another program.
+- Links to other Markdown files open in a tab.
+- `mdman -version`.
+
+### Fixed
+- Unsaved edits are kept when you switch tabs. Each tab has its own undo history.
+- A save during a tab switch no longer writes one file into another. An unreadable file is no longer replaced with an empty one.
+- Files are written atomically. CRLF line endings are kept. Files that are not UTF-8 are refused instead of damaged.
+- Relative paths on the command line are resolved from the current directory.
+- Shortcuts work with non-Latin keyboard layouts.
+- Table of contents, find and replace, local images after an edit, image names with spaces, and reference links.
+- The recent files limit is no longer reset when the theme changes.
+
+### Changed
+- The Markdown web worker now runs. Before, it always failed and rendering blocked the interface.
+- An edit rebuilds only the changed blocks. Mermaid is loaded on first use.
 
 ## [1.0.0] - 2026-11-15
 ### Added

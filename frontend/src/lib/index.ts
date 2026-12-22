@@ -7,13 +7,7 @@ export * from './db';
 export { appState, type FileTreeItem } from './appState.svelte';
 
 // Markdown processor
-export {
-    processMarkdown,
-    processMarkdownSync,
-    processor,
-    extractTableOfContents,
-    type HeadingInfo
-} from './markdown';
+export { renderDocument, type MarkdownBlock, type TocEntry } from './markdown';
 
 // Components
 export { default as Editor } from './components/Editor.svelte';

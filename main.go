@@ -23,7 +23,9 @@ import (
 	"context"
 	"embed"
 	"flag"
+	"fmt"
 	"log"
+	"os"
 	"time"
 
 	"github.com/wailsapp/wails/v2"
@@ -59,8 +61,17 @@ var (
 // signals readiness via DomReady, with multiple fallback timers to ensure
 // the window never stays hidden indefinitely.
 func main() {
+	showVersion := flag.Bool("version", false, "print version information and exit")
 	flag.Parse()
-	fileArgs := flag.Args()
+	if *showVersion {
+		fmt.Printf("mdman %s (commit %s, built %s, source %s)\n", version, buildCommit, buildTime, buildSource)
+		return
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		log.Printf("working directory: %v", err)
+	}
+	fileArgs := absArgs(flag.Args(), cwd)
 
 	app := NewApp()
 	app.SetPendingFiles(fileArgs)
@@ -84,7 +95,7 @@ func main() {
 		bg = &options.RGBA{R: 255, G: 255, B: 255, A: 255}
 	}
 
-	err := wails.Run(&options.App{
+	err = wails.Run(&options.App{
 		Title:            "mdman",
 		Width:            startW,
 		Height:           startH,
@@ -145,8 +156,9 @@ func main() {
 				}
 				runtime.WindowUnminimise(ctx)
 				runtime.Show(ctx)
-				if len(secondInstanceData.Args) > 0 {
-					runtime.EventsEmit(ctx, "open-files", secondInstanceData.Args)
+				files := absArgs(secondInstanceData.Args, secondInstanceData.WorkingDirectory)
+				if len(files) > 0 {
+					runtime.EventsEmit(ctx, "open-files", files)
 				}
 			},
 		},
