@@ -1,6 +1,6 @@
 # mdman
 
-[![Go Version](https://img.shields.io/github/go-mod/go-version/FanSoftLab/mdman)](https://go.dev/) [![License](https://img.shields.io/github/license/FanSoftLab/mdman)](./LICENSE) [![Build Status](https://img.shields.io/github/actions/workflow/status/FanSoftLab/mdman/ci.yml?branch=main)](https://github.com/FanSoftLab/mdman/actions) [![Go Report Card](https://goreportcard.com/badge/github.com/FanSoftLab/mdman)](https://goreportcard.com/report/github.com/FanSoftLab/mdman) [![Go Reference](https://pkg.go.dev/badge/github.com/FanSoftLab/mdman.svg)](https://pkg.go.dev/github.com/FanSoftLab/mdman)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/FanSoftLab/mdman)](https://go.dev/) [![License](https://img.shields.io/github/license/FanSoftLab/mdman)](./LICENSE) [![Go Report Card](https://goreportcard.com/badge/github.com/FanSoftLab/mdman)](https://goreportcard.com/report/github.com/FanSoftLab/mdman) [![Go Reference](https://pkg.go.dev/badge/github.com/FanSoftLab/mdman.svg)](https://pkg.go.dev/github.com/FanSoftLab/mdman)
 
 **Privacy-first, local-only Markdown editor.** Desktop port of [SvelteMark](https://github.com/MasFana/sveltemark), running as a native desktop app via Wails v2 (Go + system webview).
 
