@@ -107,9 +107,10 @@ cd frontend && npm run check
 - Manual testing for UI changes.
 
 ## Release Process
-1. Maintainer tags release: `git tag v1.0.0`
-2. CI builds artifacts via `./build.sh -v 1.0.0`
-3. GitHub Release created with artifacts.
+1. Commit everything and set `GITHUB_TOKEN`.
+2. Run `scripts/release.sh 1.2.0`. It builds the files in Docker, creates and pushes the tag, and publishes the GitHub release with [GoReleaser](https://goreleaser.com).
+
+Add `--snapshot` to build and package without a tag and a release.
 
 ## Questions?
 Open a discussion or issue.

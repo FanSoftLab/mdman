@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Publishes the files that build.sh made in dist/: the app needs cgo and is
+# built in Docker. Run it through scripts/release.sh.
+version: 2
+
+project_name: mdman
+
+# dist/ belongs to build.sh; --clean must not delete it.
+dist: .goreleaser/dist
+
+builds:
+  - skip: true
+
+release:
+  github:
+    owner: FanSoftLab
+    name: mdman
+  name_template: "mdman v{{ .Version }}"
+  extra_files: &files
+    - glob: dist/mdman-linux-amd64
+    - glob: dist/mdman-linux-amd64.AppImage
+    - glob: dist/mdman-windows-amd64.exe
+
+# The same files: the sums cover every release file.
+checksum:
+  name_template: checksums.sha256
+  algorithm: sha256
+  extra_files: *files
+
+changelog:
+  sort: asc
+  use: github
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"

@@ -116,10 +116,8 @@ Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 - **Patch**: Bug fixes, performance, minor corrections.
 
 ## Release Process
-1. Tag commit: `git tag v1.0.0`
-2. Build: `./build.sh -v 1.0.0`
-3. Artifacts in `./dist/`
-4. Publish GitHub Release with artifacts.
+1. Commit everything and set `GITHUB_TOKEN`.
+2. Run `scripts/release.sh 1.2.0`: it builds, tags and publishes the GitHub release.
 
 ## Related Topics
 - [CLI and Build Reference](../reference/cli-build-reference.md)
