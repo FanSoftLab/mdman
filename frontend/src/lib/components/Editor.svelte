@@ -1661,9 +1661,22 @@
 		{ tag: tags.monospace, color: '#1f2328' }
 	]);
 
+	// On X11, WebKit collapses the DOM selection when another program takes the
+	// PRIMARY selection. CodeMirror ignores DOM changes in an unfocused window and
+	// restores its range, which takes PRIMARY back and clears the selection in the
+	// other program. Collapse the editor state first, so nothing is restored.
+	function releaseSelection() {
+		if (!view || document.hasFocus() || document.activeElement !== view.contentDOM) return;
+		const { main } = view.state.selection;
+		if (main.empty || !document.getSelection()?.isCollapsed) return;
+		view.dispatch({ selection: EditorSelection.cursor(main.head) });
+	}
+
 	onMount(() => {
 		// Add global keyboard event listener
 		window.addEventListener('keydown', handleKeyDown);
+		// Capture phase: run before the listener of CodeMirror on the document.
+		window.addEventListener('selectionchange', releaseSelection, true);
 
 		// Set up ResizeObserver to detect size changes (word wrap, container resize, etc.)
 		let resizeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -1709,6 +1722,7 @@
 
 		return () => {
 			window.removeEventListener('keydown', handleKeyDown);
+			window.removeEventListener('selectionchange', releaseSelection, true);
 			flush();
 			view?.destroy();
 			view = null;
