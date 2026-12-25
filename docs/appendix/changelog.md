@@ -9,6 +9,10 @@ Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 
 ## Unreleased
 
+## [1.1.1] - 2026-12-25
+### Fixed
+- Text selected in the editor no longer clears the selection in other programs on Linux (X11).
+
 ## [1.1.0] - 2026-12-23
 ### Security
 - Sanitize rendered Markdown with DOMPurify. Before, HTML in an opened document could run scripts with access to the file API.

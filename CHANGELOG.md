@@ -5,6 +5,8 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Categories: **Added**, **Changed**, **Fixed**, **Removed**, **Security**.
 
 ## Unreleased
+
+## [1.1.1] - 2026-12-25
 ### Fixed
 - Text selected in the editor no longer clears the selection in other programs on Linux (X11).
 
