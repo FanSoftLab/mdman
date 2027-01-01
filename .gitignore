@@ -1,0 +1,15 @@
+/node_modules/
+/package-lock.json
+frontend/node_modules/
+frontend/dist/
+build/bin/
+build/flatpak/
+/mdman
+*.exe
+*.AppImage
+.DS_Store
+.openidea
+.kilo
+.benchout
+dist/
+.goreleaser/

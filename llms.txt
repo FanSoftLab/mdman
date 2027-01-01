@@ -1,0 +1,47 @@
+# mdman
+
+> Privacy-first, local-only Markdown editor for the desktop. Written in Go with the native UI toolkit MyGo, without a web view and without cgo.
+
+- Module: github.com/FanSoftLab/mdman (one package, `main`)
+- License: MIT
+- Systems: Linux (GTK 4.14 or later), Windows, macOS
+- Languages of the interface: English, Ukrainian
+
+## Source
+
+- `main.go`: flags, single instance, window
+- `app.go`: the app and its view, shortcuts, session, loading and saving
+- `doc.go`: an open document, its editor and preview, synchronized scrolling
+- `blocks.go`, `preview.go`: a document cut into blocks; only those in view are laid out
+- `html.go`: the HTML of documents, drawn with native elements
+- `math.go`, `mermaid.go`, `drawing.go`: formulas (untie) and diagrams (go-mermaid)
+- `remote.go`, `link.go`: images from the internet, links between files
+- `format.go`, `complete.go`: Markdown commands of the editor
+- `table.go`, `table_text.go`, `table_view.go`: table editor: the grid with merged cells, reading and writing Markdown and HTML, its window
+- `toolbar.go`, `tabs.go`, `sidebar.go`, `panels.go`, `find.go`, `help.go`, `start.go`: parts of the window
+- `icons.go`, `theme.go`: icons and colors
+- `print.go`, `print.css`: the page that the browser prints
+- `settings.go`, `recent.go`, `file.go`: files of mdman on the disk
+- `locales/en.json`, `locales/uk.json`: all user-facing text; `locales/catalog_gen.go` is generated
+- `mygo.json`: name, identifier, file types, Linux packages
+
+## Commands
+
+- `go run . file.md`: run
+- `go test -race ./...`: tests, without a window
+- `./build.sh -os linux,windows -arch amd64 -v X.Y.Z`: release files in `dist/`
+- `scripts/flatpak.sh`: Flatpak for systems with an older GTK
+- `scripts/licenses.sh`: license texts, after a change in `go.mod`
+- `scripts/release.sh X.Y.Z`: publish a release
+
+## Documentation
+
+- [README.md](README.md): overview
+- [CONTRIBUTING.md](CONTRIBUTING.md): development and documentation rules
+- [Install and run](docs/getting-started/install-and-run.md)
+- [Tables](docs/tasks/work-with-tables.md)
+- [Settings](docs/reference/settings-reference.md)
+- [Keyboard shortcuts](docs/reference/keyboard-shortcuts.md)
+- [Markdown syntax](docs/reference/markdown-syntax.md)
+- [CLI and build](docs/reference/cli-build-reference.md)
+- [mdman on Linux](docs/concepts/linux-gtk.md)

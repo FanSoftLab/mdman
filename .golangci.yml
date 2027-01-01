@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=https://golangci-lint.run/jsonschema/golangci.jsonschema.json
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    # Bugs
+    - asasalint
+    - bidichk
+    - copyloopvar
+    - durationcheck
+    - errchkjson
+    - errorlint
+    - fatcontext
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - makezero
+    - musttag
+    - nilerr
+    - nilnesserr
+    - noctx
+    - reassign
+    - wastedassign
+    # Security
+    - gosec
+    # Simpler and faster code
+    - gocritic
+    - intrange
+    - misspell
+    - modernize
+    - perfsprint
+    - predeclared
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    # Suppressions must name the linter and give a reason
+    - nolintlint
+  settings:
+    errcheck:
+      check-type-assertions: true
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # field order follows meaning, not size
+        - shadow # `if err := ...` inside a function is fine
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      # The user picks the files that the editor opens, and notes are ordinary
+      # files: other programs of the user may read them.
+      - path: ^(app|file|link|settings|sidebar)\.go$
+        linters: [gosec]
+        text: "G304|G301"
+      - path: _test\.go$
+        linters: [gosec]
+        text: "G301|G304|G306"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/FanSoftLab/mdman
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

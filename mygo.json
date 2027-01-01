@@ -1,0 +1,40 @@
+{
+  "name": "mdman",
+  "slug": "mdman",
+  "identifier": "com.fansoftlab.mdman",
+  "version": "0.1.0",
+  "copyright": "© 2026 nikolya, © 2025 Fathan",
+  "license": "LICENSE",
+  "icon": "build/appicon.png",
+  "out": "build/bin",
+  "i18n": {
+    "dir": "locales",
+    "source": "en"
+  },
+  "fileAssociations": [
+    {
+      "ext": [
+        "md",
+        "markdown",
+        "mdown"
+      ],
+      "name": "Markdown Document",
+      "mimeType": "text/markdown"
+    }
+  ],
+  "linux": {
+    "comment": "Local Markdown editor with live preview, math and diagrams",
+    "categories": [
+      "Office",
+      "TextEditor",
+      "Utility"
+    ],
+    "webview": false,
+    "command": "mdman",
+    "formats": [
+      "deb",
+      "rpm",
+      "pkgbuild"
+    ]
+  }
+}

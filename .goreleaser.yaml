@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Publishes the files that build.sh made in dist/ with the tools of MyGo. Run it
+# through scripts/release.sh.
+version: 2
+
+project_name: mdman
+
+# dist/ belongs to build.sh; --clean must not delete it.
+dist: .goreleaser/dist
+
+builds:
+  - skip: true
+
+# scripts/release.sh gives the text of the release, from CHANGELOG.md.
+release:
+  github:
+    owner: FanSoftLab
+    name: mdman
+  name_template: "mdman {{ .Tag }}"
+  extra_files: &files
+    - glob: dist/mdman-linux-amd64
+    - glob: dist/mdman-linux-amd64.deb
+    - glob: dist/mdman-linux-amd64.rpm
+    - glob: dist/mdman-linux-amd64.tar.gz
+    - glob: dist/mdman-windows-amd64.exe
+
+# The same files: the sums cover every release file.
+checksum:
+  name_template: checksums.sha256
+  algorithm: sha256
+  extra_files: *files
